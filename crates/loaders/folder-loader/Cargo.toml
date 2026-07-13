@@ -1,0 +1,18 @@
+[package]
+name = "folder-loader"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+meada-loader = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util"] }
+
+[dev-dependencies]
+meada-loader = { workspace = true, features = ["testing"] }
+async-trait = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tempfile = "3"

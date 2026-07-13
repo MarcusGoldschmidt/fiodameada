@@ -1,0 +1,116 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/meada-core",
+    "crates/meada-storage",
+    "crates/meada-db",
+    "crates/meada-bus",
+    "crates/meada-loader",
+    "crates/meada-extractor",
+    "crates/meada",
+    "crates/meada-worker",
+    "crates/meada-cli",
+    "crates/meada-api",
+    "crates/meada-telemetry",
+    "crates/meada-server",
+    "crates/meada-runtime",
+    # Loaders
+    "crates/loaders/folder-loader",
+    "crates/loaders/runtime-loader",
+    # Extractors
+    "crates/extractors/metadata-extractor",
+    "crates/extractors/archive-extractor",
+    "crates/extractors/pdf-extractor",
+    "crates/extractors/regex-extractor",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[profile.bench]
+debug = true
+
+[profile.profiling]
+inherits = "release"
+debug = true
+
+[workspace.dependencies]
+meada-core = { path = "crates/meada-core" }
+meada-storage = { path = "crates/meada-storage" }
+meada-db = { path = "crates/meada-db" }
+meada-bus = { path = "crates/meada-bus" }
+meada-loader = { path = "crates/meada-loader" }
+meada-extractor = { path = "crates/meada-extractor" }
+meada-worker = { path = "crates/meada-worker" }
+meada-api = { path = "crates/meada-api" }
+meada-telemetry = { path = "crates/meada-telemetry" }
+meada-server = { path = "crates/meada-server" }
+opentelemetry = "0.32.0"
+opentelemetry-appender-tracing = "0.32.0"
+opentelemetry-otlp = { version = "0.32.0", features = ["http-proto", "grpc-tonic"] }
+opentelemetry_sdk = { version = "0.32.0", features = ["rt-tokio", "logs", "metrics"] }
+tracing = "0.1.41"
+tracing-opentelemetry = "0.33.0"
+tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
+meada-runtime = { path = "crates/meada-runtime" }
+folder-loader = { path = "crates/loaders/folder-loader" }
+runtime-loader = { path = "crates/loaders/runtime-loader" }
+metadata-extractor = { path = "crates/extractors/metadata-extractor" }
+archive-extractor = { path = "crates/extractors/archive-extractor" }
+pdf-extractor = { path = "crates/extractors/pdf-extractor" }
+regex-extractor = { path = "crates/extractors/regex-extractor" }
+pdf-extract = "0.9"
+lopdf = "0.36"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+encoding_rs = "0.8"
+chardetng = "0.1"
+regex = "1.11"
+zip = "2.2"
+tar = "0.4"
+flate2 = "1.1"
+bzip2 = "0.5"
+xz2 = "0.1"
+sevenz-rust2 = "0.21.3"
+rars = "0.4.2"
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
+axum = "0.8.4"
+tower = "0.5.2"
+tower-http = { version = "0.6.6", features = ["cors", "fs", "trace", "compression-gzip"] }
+rust-embed = "8.7.2"
+scraper = "0.23.1"
+
+anyhow = "1.0.102"
+clap = { version = "4.5.51", features = ["derive"] }
+crossterm = "0.28.1"
+ratatui = "0.29.0"
+async-trait = "0.1.89"
+bytes = { version = "1.12.1", features = ["serde"] }
+chrono = { version = "0.4.45", features = ["serde"] }
+deno_ast = { version = "0.51", features = ["transpiling"] }
+deno_core = "0.407"
+deno_error = "0.7"
+derive_more = { version = "2.1.1", features = ["full"] }
+futures-util = "0.3.31"
+iggy = "0.10.0"
+log = "0.4.29"
+exiftool-rs = "0.6.1"
+noise = "0.9.0"
+quote = "1.0.45"
+rayon = "1.12.0"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+serde_yaml = "0.9.34"
+surrealdb = { version = "3.2.0", features = ["kv-mem", "kv-surrealkv"] }
+surrealkit = "0.7"
+sysinfo = "0.39.0"
+thiserror = "2.0.18"
+tokio = { version = "1.52.3", features = ["macros", "rt-multi-thread", "sync", "time"] }
+uuid = { version = "1.23.1", features = ["serde", "v3", "v4"] }

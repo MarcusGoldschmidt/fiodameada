@@ -1,0 +1,22 @@
+[package]
+name = "pdf-extractor"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+bytes = { workspace = true }
+image = { workspace = true }
+lopdf = { workspace = true }
+meada-core = { workspace = true }
+meada-extractor = { workspace = true }
+meada-storage = { workspace = true }
+pdf-extract = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+meada-extractor = { workspace = true, features = ["testing"] }
+meada-storage = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

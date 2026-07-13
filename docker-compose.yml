@@ -1,0 +1,83 @@
+services:
+  clickstack:
+    image: clickhouse/clickstack-local:latest
+    container_name: meada-clickstack
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "4317:4317"
+      - "4318:4318"
+    volumes:
+      - clickstack-db:/data/db
+      - clickstack-ch:/var/lib/clickhouse
+      - clickstack-ch-logs:/var/log/clickhouse-server
+
+  surrealdb:
+    image: surrealdb/surrealdb:latest
+    container_name: meada-surrealdb
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - surrealdb-data:/data
+    command:
+      - start
+      - --log
+      - info
+      - --user
+      - ${SURREALDB_USER:-root}
+      - --pass
+      - ${SURREALDB_PASS:-meada}
+      - rocksdb:/data/database.db
+    healthcheck:
+      test: ["CMD", "/surreal", "isready", "--conn", "http://localhost:8000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  surrealist:
+    image: surrealdb/surrealist:latest
+    container_name: meada-surrealist
+    restart: unless-stopped
+    ports:
+      - "3080:80"
+    depends_on:
+      surrealdb:
+        condition: service_healthy
+
+  iggy:
+    image: apache/iggy:latest
+    container_name: meada-iggy
+    restart: unless-stopped
+    cap_add:
+      - SYS_NICE
+    security_opt:
+      - seccomp:unconfined
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    environment:
+      - IGGY_ROOT_USERNAME=${IGGY_ROOT_USERNAME:-iggy}
+      - IGGY_ROOT_PASSWORD=${IGGY_ROOT_PASSWORD:-meada}
+      - IGGY_HTTP_ENABLED=true
+      - IGGY_HTTP_ADDRESS=0.0.0.0:80
+      - IGGY_TCP_ENABLED=true
+      - IGGY_TCP_ADDRESS=0.0.0.0:3000
+      - IGGY_QUIC_ENABLED=false
+      - IGGY_WEBSOCKET_ENABLED=false
+      - IGGY_HEARTBEAT_ENABLED=true
+      - IGGY_HEARTBEAT_INTERVAL=5s
+    ports:
+      - "3010:80"
+      - "5100:3000"
+    volumes:
+      - iggy-data:/iggy/local_data
+
+volumes:
+  clickstack-db:
+  clickstack-ch:
+  clickstack-ch-logs:
+  surrealdb-data:
+  iggy-data:

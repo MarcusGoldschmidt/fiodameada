@@ -1,0 +1,117 @@
+# CLAUDE.md
+
+Guia de contexto para assistentes de IA trabalhando neste repositório.
+
+## O que é o projeto
+
+**Fio da Meada** é um sistema open source em Rust para coleta, processamento e análise de evidências a partir de múltiplas fontes (filesystem, HTTP, APIs, PDFs, imagens). O objetivo é transformar dados brutos em entidades, relações e grafos com proveniência rastreável. Roda embarcado, com SurrealDB embedded e poucas dependências externas.
+
+## Stack
+
+- **Rust** (edition 2024), **Tokio** (async)
+- **SurrealDB embedded** — banco, grafo, metadados, fila de jobs
+- **Iggy** — mensageria (transporte de jobs)
+- **Storage local** — blobs grandes (`blobs/{sha256}`)
+- **Plugins** — loaders e extractors em crates separados
+
+## Estrutura do workspace
+
+```
+crates/
+├── meada/              # Facade — MeadaConfig, wiring DB + bus + storage
+├── meada-core/         # Modelos, payloads de jobs, RuntimeError
+├── meada-db/           # SurrealDB, schema, CRUD
+├── meada-bus/          # MessageBus (Memory / Iggy / Surreal)
+├── meada-storage/      # Blob storage
+├── meada-loader/       # Trait Loader
+├── meada-extractor/    # Trait Extractor
+├── meada-worker/       # Job consumers
+├── meada-cli/          # CLI — `meada run` com TUI (MVP)
+├── meada-runtime/      # Runtime Deno/JS
+├── loaders/
+│   └── folder-loader/  # Plugin filesystem
+└── extractors/
+    └── metadata-extractor/  # Plugin exiftool-rs
+```
+
+Crates planejados no README mas **não existentes**: `meada-server`, `meada-api`, `meada-ocr`, `meada-ai`, `meada-graph`.
+
+## Princípios inegociáveis
+
+- **SurrealDB é a fonte de verdade** — jobs, evidências, artefatos, entidades, relações
+- **Iggy transporta, SurrealDB decide** — mensagens pequenas; claim e estado no banco
+- **Blobs ficam no storage, não na fila** — fila carrega `job_id`, `kind`, referências
+- **Loaders coletam** — não interpretam dados; apenas descobrem evidências
+- **Extractors transformam** — leem evidências, produzem artefatos e evidências derivadas (com `parent_evidence_id`)
+- **Relações precisam de evidência** — toda relação aponta para prova rastreável
+- **LLM sugere, não decide** — retorna candidatos estruturados com confiança e referência
+
+## Pipeline
+
+Visão geral: [docs/pipeline.md](docs/pipeline.md)
+Grafo de jobs: [docs/jobs.md](docs/jobs.md)
+
+**Hoje (implementado):**
+```
+publish → start_loader_run → load_pagination (recursivo) → persist_items (inline) → dispatch_evidence → run_extractor
+```
+
+Evidências derivadas de extractors (`session.add_evidence`) seguem o mesmo fluxo downstream com `parent_evidence_id` obrigatório.
+
+**Planejado:**
+```
+persist_items → dispatch_evidence → run_extractor(s) → extract_entities → extract_relations → update_graph
+```
+
+`dispatch_evidence` valida o tipo de arquivo e enfileira extractors compatíveis — não executa extração.
+
+## Estado da implementação
+
+| Componente | Status |
+|------------|--------|
+| Loader pipeline (`folder-loader`) | Implementado, teste E2E |
+| SurrealBus (fila no DB) | Implementado |
+| Iggy bus | Implementado |
+| `dispatch_evidence` | Implementado |
+| `run_extractor` workers | Implementado |
+| Extractor plugins (`metadata`) | Implementado, wired no worker |
+| Entidades / grafo / LLM | Modelos existem, workers ausentes |
+| CLI (`meada-cli`) | MVP: `meada run --folder` com TUI ratatui |
+| Server | Não existe |
+
+## Como rodar testes
+
+```bash
+cargo test -p meada-worker          # loader E2E
+cargo test -p meada                 # facade + bus E2E
+cargo test -p folder-loader         # loader unitário
+cargo test -p metadata-extractor
+cargo test -p meada-db
+cargo test -p meada-cli             # CLI args smoke test
+cargo run -p meada-cli -- run --folder /path/to/data   # pipeline + TUI
+```
+
+## Convenções de código
+
+- **Modelos de domínio** em `meada-core/src/models/`
+- **Schema SurrealDB** em `meada-db/database/schema/` (1:1 com modelos Rust)
+- **Plugins de loader** em `crates/loaders/`, implementam `meada_loader::Loader`
+- **Plugins de extractor** em `crates/extractors/`, implementam `meada_extractor::Extractor`
+- **Workers/consumers** em `meada-worker/src/consumers/` + handlers em `service/`
+- **Registry de loaders** em `meada-worker/src/registry.rs` (`resolve_loader`)
+- Seguir padrões existentes; diffs mínimos; sem over-engineering
+
+## O que evitar
+
+- Não assumir que extractors, dispatch ou grafo já funcionam — só o loader pipeline roda
+- Não colocar blobs ou conteúdo grande na mensageria
+- Não criar commits ou PRs sem pedido explícito
+- Não editar o git config
+- Não documentar crates inexistentes como se existissem
+
+## Referências rápidas
+
+- Schema DB: [crates/meada-db/database/schema/README.md](crates/meada-db/database/schema/README.md)
+- Payloads de jobs: [crates/meada-core/src/models/job_payloads/mod.rs](crates/meada-core/src/models/job_payloads/mod.rs)
+- Teste E2E loader: [crates/meada-worker/tests/load_worker.rs](crates/meada-worker/tests/load_worker.rs)
+- Visão do projeto: [README.md](README.md)

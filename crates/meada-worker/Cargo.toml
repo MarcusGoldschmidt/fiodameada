@@ -1,0 +1,36 @@
+[package]
+name = "meada-worker"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+meada-core = { workspace = true }
+meada-db = { workspace = true }
+meada-bus = { workspace = true }
+meada-loader = { workspace = true }
+meada-extractor = { workspace = true }
+meada-storage = { workspace = true }
+meada-telemetry = { workspace = true }
+folder-loader = { workspace = true }
+runtime-loader = { workspace = true }
+metadata-extractor = { workspace = true }
+archive-extractor = { workspace = true }
+pdf-extractor = { workspace = true }
+regex-extractor = { workspace = true }
+
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+surrealdb = { workspace = true }
+tempfile = "3"
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt-multi-thread"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+meada = { path = "../meada" }
+meada-api = { path = "../meada-api" }
+tempfile = "3"
+zip = { workspace = true }

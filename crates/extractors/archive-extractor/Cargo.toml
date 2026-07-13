@@ -1,0 +1,29 @@
+[package]
+name = "archive-extractor"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+bzip2 = { workspace = true }
+bytes = { workspace = true }
+flate2 = { workspace = true }
+meada-core = { workspace = true }
+meada-extractor = { workspace = true }
+meada-storage = { workspace = true }
+rars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sevenz-rust2 = { workspace = true }
+tar = { workspace = true }
+tokio = { workspace = true }
+xz2 = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+flate2 = { workspace = true }
+meada-extractor = { workspace = true, features = ["testing"] }
+meada-storage = { workspace = true }
+tar = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+zip = { workspace = true }

@@ -1,0 +1,22 @@
+[package]
+name = "runtime-loader"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+meada-loader = { workspace = true }
+meada-runtime = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+tokio = { workspace = true, features = ["fs", "macros", "rt", "rt-multi-thread"] }
+
+[dev-dependencies]
+meada-core = { workspace = true }
+tempfile = "3"
+tokio = { workspace = true, features = ["fs", "macros", "rt", "rt-multi-thread"] }
+wiremock = "0.6.5"
+
+[[test]]
+name = "runtime_loader"
+path = "tests/runtime_loader.rs"

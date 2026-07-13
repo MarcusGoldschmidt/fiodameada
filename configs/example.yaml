@@ -1,0 +1,38 @@
+case:
+  name: example-case
+  description: Example investigation case
+  metadata:
+    priority: normal
+
+# Optional extractor settings (defaults: all enabled)
+# extractors:
+#   metadata:
+#     enabled: true
+#   archive:
+#     enabled: true
+#     max_entries: 10000
+#     max_entry_bytes: 536870912
+#   pdf:
+#     enabled: true
+#     extract_text: true
+#     extract_images: true
+#   regex:
+#     enabled: true
+#     disabled_groups: [bitcoin]
+#     custom_groups:
+#       - id: invoice
+#         group: INVOICE
+#         pattern: 'INV-\d{6}'
+#         post_process: ./scripts/invoice.ts
+
+sources:
+  - name: main-folder
+    kind: folder
+    path: ./data/emendas
+    copy_blobs: false
+    enabled: true
+
+  - name: attachments
+    kind: folder
+    path: ./data/anexos
+    enabled: true

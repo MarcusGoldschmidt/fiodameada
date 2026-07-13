@@ -1,0 +1,6 @@
+/target
+.idea
+.db
+fiodameada-db/
+.DS_Store
+.env

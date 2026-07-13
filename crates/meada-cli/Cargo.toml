@@ -1,0 +1,35 @@
+[package]
+name = "meada-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "meada"
+path = "src/main.rs"
+
+[dependencies]
+meada = { path = "../meada" }
+meada-api = { workspace = true }
+meada-server = { path = "../meada-server", features = ["embed-ui"] }
+meada-storage = { workspace = true }
+meada-worker = { workspace = true }
+meada-telemetry = { workspace = true }
+clap = { workspace = true, features = ["derive"] }
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "fs", "signal"] }
+anyhow = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+surrealdb = { workspace = true }
+
+[dev-dependencies]
+meada-core = { workspace = true }
+meada-db = { workspace = true }
+meada-worker = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3.20.0"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "fs"] }
+uuid = { workspace = true }

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Fio da Meada",
+  "version": "0.1.0",
+  "identifier": "dev.fiodameada.desktop",
+  "build": {
+    "beforeDevCommand": "source ~/.nvm/nvm.sh && nvm use 24 >/dev/null 2>&1 || true; cd ../../web && npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "source ~/.nvm/nvm.sh && nvm use 24 >/dev/null 2>&1 || true; cd ../../web && npm run build",
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Fio da Meada",
+        "width": 1280,
+        "height": 800,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "externalBin": [
+      "binaries/meada-server"
+    ],
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
+}

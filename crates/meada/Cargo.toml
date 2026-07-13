@@ -1,0 +1,19 @@
+[package]
+name = "meada"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+meada-core = { workspace = true }
+meada-storage = { workspace = true }
+meada-db = { workspace = true }
+meada-bus = { workspace = true }
+meada-worker = { workspace = true }
+
+anyhow = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

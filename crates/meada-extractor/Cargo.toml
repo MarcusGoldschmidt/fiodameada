@@ -1,0 +1,26 @@
+[package]
+name = "meada-extractor"
+version.workspace = true
+edition.workspace = true
+
+[features]
+testing = []
+
+[[test]]
+name = "extractor"
+required-features = ["testing"]
+
+[dependencies]
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true }
+meada-core = { workspace = true }
+meada-storage = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util"] }
+
+[dev-dependencies]
+uuid = { workspace = true }

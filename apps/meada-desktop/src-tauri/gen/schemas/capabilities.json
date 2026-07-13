@@ -1,0 +1,1 @@
+{"dev.fiodameada.desktop":{"identifier":"dev.fiodameada.desktop","description":"Fio da Meada desktop capabilities","local":true,"windows":["main"],"permissions":["core:default","shell:default",{"identifier":"shell:allow-execute","allow":[{"args":true,"name":"meada-server","sidecar":true}]}]}}

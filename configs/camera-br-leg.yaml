@@ -1,0 +1,16 @@
+case:
+  name: camera-br-leg
+  description: Scrape Câmara/Senado PLP documents
+
+sources:
+  - name: plp-camara
+    kind: runtime
+    script: ../loaders/scripts/camera-br-leg/loader.ts
+    params_file: ./camera-br-leg.camara.json
+    enabled: false
+
+  - name: plp-senado
+    kind: runtime
+    script: ../loaders/scripts/camera-br-leg/loader.ts
+    params_file: ./camera-br-leg.senado.json
+    enabled: true
