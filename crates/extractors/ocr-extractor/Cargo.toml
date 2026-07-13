@@ -1,0 +1,28 @@
+[package]
+name = "ocr-extractor"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = ["tesseract"]
+tesseract = ["dep:leptess", "dep:tempfile"]
+
+[dependencies]
+async-trait = { workspace = true }
+bytes = { workspace = true }
+image = { workspace = true }
+meada-core = { workspace = true }
+meada-extractor = { workspace = true }
+meada-storage = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+leptess = { version = "0.14", optional = true }
+tempfile = { version = "3", optional = true }
+
+[dev-dependencies]
+meada-extractor = { workspace = true, features = ["testing"] }
+meada-storage = { workspace = true }
+image = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

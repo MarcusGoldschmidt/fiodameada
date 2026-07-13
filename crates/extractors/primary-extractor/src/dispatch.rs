@@ -1,5 +1,5 @@
 use archive_extractor::is_archive_evidence;
-use meada_core::{ExtractorsConfig, is_text_mime, primary_handler, primary_skip_handlers};
+use meada_core::{ExtractorsConfig, is_office_document_mime, is_spreadsheet_mime, is_text_mime, primary_handler, primary_skip_handlers};
 use meada_extractor::{ExtractorError, ExtractorSession};
 use serde_json::Value;
 
@@ -65,7 +65,18 @@ pub fn handlers_for_mime(
     }
 
     if is_text_mime(mime) && config.regex.enabled && !skip.contains(primary_handler::REGEX) {
-        handlers.push(PrimaryHandler::Regex);
+        let html_handles_text = mime.starts_with("text/html")
+            && config.html.enabled
+            && config.html.extract_text;
+        let spreadsheet_handles_text = is_spreadsheet_mime(mime)
+            && config.spreadsheet.enabled
+            && config.spreadsheet.extract_text;
+        let office_handles_text = is_office_document_mime(mime)
+            && config.office.enabled
+            && config.office.extract_text;
+        if !html_handles_text && !spreadsheet_handles_text && !office_handles_text {
+            handlers.push(PrimaryHandler::Regex);
+        }
     }
 
     handlers

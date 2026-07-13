@@ -75,9 +75,25 @@ services:
     volumes:
       - iggy-data:/iggy/local_data
 
+  whisper:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    container_name: meada-whisper
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./data/whisper:/home/ubuntu/.cache/huggingface/hub
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
 volumes:
   clickstack-db:
   clickstack-ch:
   clickstack-ch-logs:
   surrealdb-data:
   iggy-data:
+

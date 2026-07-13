@@ -64,7 +64,7 @@ flowchart TB
 |------|--------|
 | Coleta (loaders) | Implementado — `folder-loader`, `runtime-loader` |
 | Dispatch (`dispatch_evidence`) | Implementado — roteamento MIME + config de extractors |
-| Extração (`run_extractor`) | Implementado — metadata, archive, pdf, regex |
+| Extração (`run_extractor`) | Implementado — metadata, archive, pdf, regex, ocr, html, spreadsheet, office |
 | Entidades / grafo | Modelos e schema existem; workers ausentes |
 
 Fluxo implementado (coleta → dispatch → extração):
@@ -211,10 +211,13 @@ Arquivos grandes são armazenados fora do SurrealDB:
 | `archive-extractor` | Extração de entradas de arquivos compactados |
 | `pdf-extractor` | Texto e imagens embutidas em PDF |
 | `regex-extractor` | Padrões regex em texto legível |
+| `ocr-extractor` | OCR de imagens → evidência derivada text/plain |
+| `html-extractor` | Parse HTML → evidência derivada text/plain + artefato |
+| `spreadsheet-extractor` | Planilhas xlsx/ods/csv → evidência derivada + artefato |
+| `office-extractor` | Documentos docx/odt → evidência derivada + artefato |
 | `meada-runtime` | Runtime Deno/JS para scripts de normalização |
 
 ## Próximos passos
 
 - Workers para `extract_entities`, `extract_relations`, `update_graph`
-- OCR para evidências `image/*` nativas
 - Hot-reload de config de extractors

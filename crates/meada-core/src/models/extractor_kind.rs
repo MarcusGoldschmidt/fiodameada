@@ -8,6 +8,11 @@ pub enum ExtractorKind {
     Archive,
     Pdf,
     Regex,
+    Ocr,
+    Html,
+    Spreadsheet,
+    Office,
+    Transcription,
     /// Usado apenas em testes do worker para validar evidências derivadas.
     #[doc(hidden)]
     DerivedTest,
@@ -21,6 +26,11 @@ impl ExtractorKind {
             Self::Archive => "archive",
             Self::Pdf => "pdf",
             Self::Regex => "regex",
+            Self::Ocr => "ocr",
+            Self::Html => "html",
+            Self::Spreadsheet => "spreadsheet",
+            Self::Office => "office",
+            Self::Transcription => "transcription",
             Self::DerivedTest => "derived-test",
         }
     }

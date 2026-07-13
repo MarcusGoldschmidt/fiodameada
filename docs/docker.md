@@ -1,6 +1,6 @@
 # Docker Compose
 
-Dependências de desenvolvimento em containers: **ClickStack** (observabilidade), **SurrealDB**, **Surrealist** e **Iggy**.
+Dependências de desenvolvimento em containers: **ClickStack** (observabilidade), **SurrealDB**, **Surrealist**, **Iggy** e **Whisper/Speaches** (transcrição).
 
 O `meada-cli` roda no host (`cargo` / `make`) — não há container da aplicação no compose.
 
@@ -28,8 +28,34 @@ URLs:
 | SurrealDB | ws://localhost:8000 |
 | Iggy Web UI | http://localhost:3010 |
 | Iggy TCP | localhost:5100 |
+| Whisper / Speaches API | http://localhost:8001/v1 |
 
 No Surrealist, conecte com endpoint `ws://localhost:8000` e as credenciais do `.env` (`root` / `meada` por padrão).
+
+## Whisper / Speaches (transcrição)
+
+Serviço opcional para o extractor `transcription`. A porta **8001** evita conflito com o SurrealDB (`8000`).
+
+```bash
+docker compose up -d whisper
+```
+
+Habilite no metadata do case:
+
+```json
+{
+  "extractors": {
+    "transcription": {
+      "enabled": true,
+      "base_url": "http://localhost:8001/v1",
+      "model": "Systran/faster-whisper-small",
+      "language": "pt"
+    }
+  }
+}
+```
+
+Na primeira transcrição, o modelo é baixado para o volume Docker `whisper-cache` (mapeado em `./data/whisper` no host, se preferir bind mount local).
 
 ## Observabilidade (OpenTelemetry)
 

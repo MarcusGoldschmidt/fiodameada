@@ -23,13 +23,61 @@ O [`primary-extractor`](../crates/extractors/primary-extractor/) é o extractor 
 - `archive` — entradas → evidências derivadas
 - `regex` — padrões em texto legível → artefatos
 
-Handlers pesados futuros (OCR, LLM) ficam fora do primary e serão enfileirados separadamente.
+Handlers pesados (OCR, HTML, planilhas, Office) ficam fora do primary e são enfileirados separadamente via `dispatch_evidence`.
 
 ### Skip de handlers em evidências derivadas
 
 Use `DerivedEvidenceSpec.skip_primary_handlers` ao criar filhas sintéticas. O runtime persiste em `properties.primary_skip_handlers`. Ex.: texto extraído de PDF define `["metadata"]` para rodar só regex na filha.
 
 IDs de handler: `metadata`, `archive`, `pdf_text`, `pdf_images`, `regex`.
+
+## OCR extractor
+
+O [`ocr-extractor`](../crates/extractors/ocr-extractor/) roda como job separado para evidências `image/*`. Usa backend pluggable (`OcrBackend`); o MVP implementa Tesseract atrás da feature `tesseract`.
+
+Fluxo:
+
+```
+image/jpeg → dispatch → primary (metadata) + ocr
+ocr → derivada text/plain → dispatch → primary (regex)
+```
+
+Config: `extractors.ocr` em [`config.md`](config.md). Imagens derivadas de PDF/archive ganham OCR automaticamente ao reentrar em `dispatch_evidence`.
+
+## HTML extractor
+
+O [`html-extractor`](../crates/extractors/html-extractor/) roda como job separado para evidências `text/html`. Emite artefato estruturado (`html:document`) e evidência derivada `text/plain` para regex/FTS.
+
+Fluxo:
+
+```
+text/html → dispatch → primary (metadata) + html
+html → derivada text/plain → dispatch → primary (regex)
+```
+
+## Spreadsheet extractor
+
+O [`spreadsheet-extractor`](../crates/extractors/spreadsheet-extractor/) processa planilhas modernas (`xlsx`, `ods`, `csv`). Usa `calamine` para workbooks e `csv` para arquivos CSV. Emite artefato `spreadsheet:document` (abas e células) e evidência derivada `text/plain`.
+
+Fluxo:
+
+```
+text/csv | xlsx | ods → dispatch → primary (metadata) + spreadsheet
+spreadsheet → derivada text/plain → dispatch → primary (regex)
+```
+
+Arquivos OOXML/ODF compartilham magic bytes ZIP; a extensão tem prioridade sobre sniff para evitar roteamento incorreto ao handler `archive`.
+
+## Office extractor
+
+O [`office-extractor`](../crates/extractors/office-extractor/) processa documentos `docx` e `odt` via ZIP + XML (`quick-xml`). Emite artefato `office:document` (parágrafos) e evidência derivada `text/plain`.
+
+Fluxo:
+
+```
+docx | odt → dispatch → primary (metadata) + office
+office → derivada text/plain → dispatch → primary (regex)
+```
 
 ## Passo a passo no código
 
@@ -73,6 +121,10 @@ Referências:
 - [`metadata-extractor`](../crates/extractors/metadata-extractor/src/lib.rs) — artefato único
 - [`regex-extractor`](../crates/extractors/regex-extractor/src/lib.rs) — múltiplos artefatos
 - [`pdf-extractor`](../crates/extractors/pdf-extractor/src/lib.rs) — evidências derivadas
+- [`ocr-extractor`](../crates/extractors/ocr-extractor/src/lib.rs) — OCR → evidência derivada text/plain
+- [`html-extractor`](../crates/extractors/html-extractor/src/lib.rs) — parse HTML → text/plain + artefato estruturado
+- [`spreadsheet-extractor`](../crates/extractors/spreadsheet-extractor/src/lib.rs) — planilhas → text/plain + artefato estruturado
+- [`office-extractor`](../crates/extractors/office-extractor/src/lib.rs) — docx/odt → text/plain + artefato estruturado
 - [`archive-extractor`](../crates/extractors/archive-extractor/src/lib.rs) — muitas evidências derivadas + limites
 
 ### 3. Adicionar `ExtractorKind`

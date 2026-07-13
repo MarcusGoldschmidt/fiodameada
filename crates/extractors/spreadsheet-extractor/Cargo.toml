@@ -1,0 +1,21 @@
+[package]
+name = "spreadsheet-extractor"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+async-trait = { workspace = true }
+bytes = { workspace = true }
+calamine = { workspace = true }
+csv = { workspace = true }
+meada-core = { workspace = true }
+meada-extractor = { workspace = true }
+meada-storage = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+meada-extractor = { workspace = true, features = ["testing"] }
+meada-storage = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

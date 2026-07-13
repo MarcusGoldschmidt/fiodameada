@@ -1,7 +1,6 @@
 mod images;
 pub mod text;
 
-// TODO: ocr-extractor — extrair texto de evidências image/* (derivadas ou nativas)
 // TODO: considerar renderização de página inteira como imagem (requer pdfium, fora do escopo)
 
 use std::sync::Arc;

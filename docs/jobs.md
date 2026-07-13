@@ -143,7 +143,7 @@ flowchart TD
     Fetch["fetch_evidence"] --> Dispatch
     Dispatch -->|"valida mime + registry"| RunExt1["run_extractor\nmetadata"]
     Dispatch --> RunExt2["run_extractor\nextract-text"]
-    Dispatch --> RunExt3["run_extractor\nrun-ocr"]
+    Dispatch --> RunExt3["run_extractor\nocr"]
     RunExt1 --> Artifacts["artifacts no DB"]
     RunExt2 --> Artifacts
     RunExt3 --> Artifacts
@@ -172,7 +172,7 @@ flowchart TD
 | `fetch_evidence` | Payload existe | Loaders HTTP/API: busca remota → evidence |
 | `store_evidence` | Payload existe | Reservado para loaders que não persistem inline; redundante para folder-loader |
 | `extract_text` | Payload existe | Absorvido por `run_extractor { kind: "extract-text" }` |
-| `run_ocr` | Payload existe | Absorvido por `run_extractor { kind: "run-ocr" }` |
+| `run_ocr` | Payload legado | Absorvido por `run_extractor { kind: "ocr" }` |
 | `extract_entities` | Payload existe | Fase pós-extração, ativado por artefatos |
 | `extract_relations` | Payload existe | Ativado por artefatos ou LLM |
 | `update_graph` | Payload existe | Atualiza grafo no DB |

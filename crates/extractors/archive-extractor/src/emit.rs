@@ -1,4 +1,8 @@
 use bytes::Bytes;
+use meada_core::{
+    extension_from_source_key as office_extension_from_source_key,
+    is_office_container_extension, is_office_document_mime, is_spreadsheet_mime,
+};
 use meada_extractor::{DerivedEvidenceSpec, ExtractorError, ExtractorSession};
 use serde_json::Value;
 
@@ -139,6 +143,16 @@ pub fn is_archive_mime(mime: &str) -> bool {
 }
 
 pub fn is_archive_evidence(mime: Option<&str>, source_key: &str, bytes: &[u8]) -> bool {
+    if mime.is_some_and(|value| is_spreadsheet_mime(value) || is_office_document_mime(value)) {
+        return false;
+    }
+
+    if office_extension_from_source_key(source_key)
+        .is_some_and(|ext| is_office_container_extension(&ext))
+    {
+        return false;
+    }
+
     if mime.is_some_and(is_archive_mime) {
         return true;
     }

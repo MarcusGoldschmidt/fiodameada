@@ -35,10 +35,14 @@ crates/
     ├── metadata-extractor/
     ├── pdf-extractor/
     ├── archive-extractor/
-    └── regex-extractor/
+    ├── regex-extractor/
+    ├── ocr-extractor/
+    ├── html-extractor/
+    ├── spreadsheet-extractor/
+    └── office-extractor/
 ```
 
-Crates planejados no README mas **não existentes ou parciais**: `meada-ocr`, `meada-ai`, `meada-graph`.
+Crates planejados no README mas **não existentes ou parciais**: `meada-ai`, `meada-graph`.
 
 ## Princípios inegociáveis
 
@@ -57,10 +61,10 @@ Grafo de jobs: [docs/jobs.md](docs/jobs.md)
 
 **Hoje (implementado):**
 ```
-publish → start_loader_run → load_pagination (recursivo) → persist_items → dispatch_evidence → run_extractor { primary }
+publish → start_loader_run → load_pagination (recursivo) → persist_items → dispatch_evidence → run_extractor { primary, ocr, html, spreadsheet, office, … }
 ```
 
-O primary combina metadata, pdf, archive e regex em um job por evidência (1 `read_bytes`). Evidências derivadas reentram em `dispatch_evidence` → primary (com skip de handlers quando aplicável).
+O primary combina metadata, pdf, archive e regex em um job por evidência (1 `read_bytes`). OCR, HTML, planilhas e Office rodam como jobs separados. Evidências derivadas reentram em `dispatch_evidence` → primary (com skip de handlers quando aplicável).
 
 ## Estado da implementação
 
@@ -69,9 +73,13 @@ O primary combina metadata, pdf, archive e regex em um job por evidência (1 `re
 | Loader pipeline (`folder-loader`) | Implementado, teste E2E |
 | SurrealBus (fila no DB) | Implementado |
 | Iggy bus | Implementado |
-| `dispatch_evidence` | Implementado — enfileira `primary` |
+| `dispatch_evidence` | Implementado — enfileira `primary`, `ocr`, `html`, `spreadsheet`, `office` conforme MIME |
 | `run_extractor` workers | Implementado |
 | Primary extractor + plugins (metadata, pdf, archive, regex) | Implementado, wired no worker |
+| OCR extractor (`ocr-extractor`, Tesseract) | Implementado — `image/*` → derivada text/plain → regex |
+| HTML extractor (`html-extractor`) | Implementado — `text/html` → derivada + artefato |
+| Spreadsheet extractor (`spreadsheet-extractor`) | Implementado — `xlsx`/`ods`/`csv` → derivada + artefato |
+| Office extractor (`office-extractor`) | Implementado — `docx`/`odt` → derivada + artefato |
 | Entidades / grafo / LLM | Modelos existem, workers ausentes |
 | CLI (`meada-cli`) | MVP: `meada run --folder` com TUI ratatui |
 | Server / API | Implementados (`meada-server`, `meada-api`) |
@@ -80,7 +88,10 @@ O primary combina metadata, pdf, archive e regex em um job por evidência (1 `re
 
 ```bash
 cargo test -p primary-extractor     # primary + handlers
-cargo test -p meada-worker          # loader + primary E2E
+cargo test -p ocr-extractor         # OCR unitário
+cargo test -p spreadsheet-extractor  # planilhas unitário
+cargo test -p office-extractor      # Office unitário
+cargo test -p meada-worker          # loader + primary + OCR/HTML/planilhas/Office E2E
 cargo test -p meada                 # facade + bus E2E
 cargo test -p folder-loader         # loader unitário
 cargo test -p metadata-extractor

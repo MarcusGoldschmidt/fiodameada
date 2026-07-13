@@ -49,6 +49,43 @@ pub struct RegexMatchesValue {
     pub matches: Vec<RegexMatchEntry>,
 }
 
+#[derive(SurrealValue, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct HtmlMetaEntry {
+    pub name: Option<String>,
+    pub property: Option<String>,
+    pub content: String,
+}
+
+#[derive(SurrealValue, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct HtmlLinkEntry {
+    pub href: String,
+    pub text: String,
+}
+
+#[derive(SurrealValue, Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct HtmlDocumentValue {
+    pub title: Option<String>,
+    pub meta: Vec<HtmlMetaEntry>,
+    pub links: Vec<HtmlLinkEntry>,
+}
+
+#[derive(SurrealValue, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SpreadsheetSheetValue {
+    pub name: String,
+    pub rows: Vec<Vec<String>>,
+}
+
+#[derive(SurrealValue, Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct SpreadsheetDocumentValue {
+    pub sheets: Vec<SpreadsheetSheetValue>,
+}
+
+#[derive(SurrealValue, Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct OfficeDocumentValue {
+    pub title: Option<String>,
+    pub paragraphs: Vec<String>,
+}
+
 #[derive(SurrealValue, Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(tag = "type")]
 pub enum ArtifactValue {
@@ -59,6 +96,18 @@ pub enum ArtifactValue {
     RegexMatches {
         #[serde(flatten)]
         data: RegexMatchesValue,
+    },
+    HtmlDocument {
+        #[serde(flatten)]
+        data: HtmlDocumentValue,
+    },
+    SpreadsheetDocument {
+        #[serde(flatten)]
+        data: SpreadsheetDocumentValue,
+    },
+    OfficeDocument {
+        #[serde(flatten)]
+        data: OfficeDocumentValue,
     },
 }
 
@@ -76,10 +125,25 @@ impl ArtifactValue {
         }
     }
 
+    pub fn html_document(data: HtmlDocumentValue) -> Self {
+        Self::HtmlDocument { data }
+    }
+
+    pub fn spreadsheet_document(data: SpreadsheetDocumentValue) -> Self {
+        Self::SpreadsheetDocument { data }
+    }
+
+    pub fn office_document(data: OfficeDocumentValue) -> Self {
+        Self::OfficeDocument { data }
+    }
+
     pub fn discriminant(&self) -> &'static str {
         match self {
             Self::Metadata { .. } => "metadata",
             Self::RegexMatches { .. } => "regex_matches",
+            Self::HtmlDocument { .. } => "html_document",
+            Self::SpreadsheetDocument { .. } => "spreadsheet_document",
+            Self::OfficeDocument { .. } => "office_document",
         }
     }
 
@@ -87,6 +151,9 @@ impl ArtifactValue {
         match self {
             Self::Metadata { .. } => "metadata:full".to_string(),
             Self::RegexMatches { data } => format!("regex:{}", data.group.to_ascii_lowercase()),
+            Self::HtmlDocument { .. } => "html:document".to_string(),
+            Self::SpreadsheetDocument { .. } => "spreadsheet:document".to_string(),
+            Self::OfficeDocument { .. } => "office:document".to_string(),
         }
     }
 }

@@ -55,11 +55,16 @@ extractors:
         group: INVOICE
         pattern: 'INV-\d{6}'
         post_process: ./scripts/invoice.ts
+  ocr:
+    enabled: true
+    languages: por+eng
+    # tessdata_dir: /opt/homebrew/share/tessdata
+    max_image_bytes: 52428800   # 50 MiB
 ```
 
 ### `primary`
 
-Extractor unificado enfileirado por `dispatch_evidence`. Faz **um** `read_bytes` por evidência e executa handlers internos conforme o MIME (metadata, pdf, archive, regex). Processamentos pesados futuros (ex.: OCR) continuarão como extractors separados no dispatch.
+Extractor unificado enfileirado por `dispatch_evidence`. Faz **um** `read_bytes` por evidência e executa handlers internos conforme o MIME (metadata, pdf, archive, regex). Processamentos pesados (OCR) ficam como extractors separados no dispatch.
 
 | Campo | Default | Descrição |
 |-------|---------|-----------|
@@ -125,24 +130,81 @@ custom_groups:
 
 Caminhos relativos em `post_process` são resolvidos em relação ao diretório do arquivo YAML do caso (mesmo comportamento de `sources[].path`).
 
+### `ocr`
+
+Extrai texto de evidências `image/*` (nativas ou derivadas de PDF/archive) via OCR. Emite evidência derivada `text/plain` que reentra no pipeline (primary → regex na filha).
+
+| Campo | Default | Descrição |
+|-------|---------|-----------|
+| `enabled` | `true` | Enfileira `run_extractor { ocr }` para MIMEs `image/*` |
+| `languages` | `por+eng` | Idiomas Tesseract (separados por `+`) |
+| `tessdata_dir` | — | Diretório `tessdata` customizado (senão usa instalação do sistema) |
+| `max_image_bytes` | `52428800` | Tamanho máximo da imagem para OCR (50 MiB) |
+
+Requer Tesseract instalado no sistema (`brew install tesseract` no macOS). Evidências derivadas de OCR definem `primary_skip_handlers: ["metadata"]` na filha `text`, igual ao PDF.
+
+### `html`
+
+Parse genérico de evidências `text/html` já persistidas (arquivos `.html`, HTML de archives, snapshots). Job separado do primary; emite texto limpo como evidência derivada e artefato estruturado (title, meta, links).
+
+| Campo | Default | Descrição |
+|-------|---------|-----------|
+| `enabled` | `true` | Enfileira job `html` em paralelo ao primary para `text/html` |
+| `extract_text` | `true` | Emite evidência derivada `text` (`text/plain`) para regex/FTS |
+| `extract_structure` | `true` | Emite artefato `html:document` com title, meta e links |
+| `max_bytes` | `10485760` | Tamanho máximo do HTML a parsear (10 MiB) |
+
+Quando `extract_text` está habilitado, o primary **não** roda regex no markup cru — regex roda na filha `text/plain`.
+
+### `spreadsheet`
+
+Parse de planilhas (`xlsx`, `ods`, `csv`). Job separado do primary; emite texto tabular como evidência derivada e artefato estruturado (abas e células).
+
+| Campo | Default | Descrição |
+|-------|---------|-----------|
+| `enabled` | `true` | Enfileira job `spreadsheet` para MIMEs de planilha |
+| `extract_text` | `true` | Emite evidência derivada `text` (`text/plain`) para regex/FTS |
+| `extract_structure` | `true` | Emite artefato `spreadsheet:document` com abas e células |
+| `max_bytes` | `52428800` | Tamanho máximo do arquivo (50 MiB) |
+| `max_sheets` | `50` | Máximo de abas por workbook |
+| `max_rows` | `10000` | Máximo de linhas por aba |
+| `max_cols` | `256` | Máximo de colunas por linha |
+
+Quando `extract_text` está habilitado, o primary **não** roda regex no CSV cru.
+
+### `office`
+
+Parse de documentos Office modernos (`docx`, `odt`). Job separado do primary; emite parágrafos como evidência derivada e artefato estruturado.
+
+| Campo | Default | Descrição |
+|-------|---------|-----------|
+| `enabled` | `true` | Enfileira job `office` para MIMEs docx/odt |
+| `extract_text` | `true` | Emite evidência derivada `text` (`text/plain`) para regex/FTS |
+| `extract_structure` | `true` | Emite artefato `office:document` com parágrafos |
+| `max_bytes` | `20971520` | Tamanho máximo do documento (20 MiB) |
+
 ## Roteamento MIME → extractors
 
-O mapeamento está em [`registry.rs`](../crates/meada-worker/src/registry.rs) (`extractors_for_mime`). Quase todos os MIMEs enfileiram **`primary`**; a config filtra por `primary.enabled` e pelos handlers internos:
+O mapeamento está em [`registry.rs`](../crates/meada-worker/src/registry.rs) (`extractors_for_mime`). A config filtra por `enabled` em cada extractor:
 
-| MIME | Handlers do primary (se habilitados) |
-|------|--------------------------------------|
-| `application/pdf` | metadata, pdf (texto + imagens) |
-| Arquivos compactados (zip, tar, …) | metadata, archive |
-| Texto legível (`text/*`, json, xml, …) | metadata, regex |
-| Demais (ex.: `image/jpeg`) | metadata |
+| MIME | Jobs enfileirados (se habilitados) | Handlers do primary |
+|------|-------------------------------------|---------------------|
+| `text/html` | primary, html | metadata (regex na filha `text/plain`) |
+| `text/csv`, `xlsx`, `ods` | primary, spreadsheet | metadata (regex na filha `text/plain`) |
+| `docx`, `odt` | primary, office | metadata (regex na filha `text/plain`) |
+| `image/*` | primary, ocr | metadata (regex na filha OCR) |
+| `application/pdf` | primary | metadata, pdf |
+| Arquivos compactados | primary | metadata, archive |
+| Texto legível (`text/plain`, json, xml, …) | primary | metadata, regex |
+| Demais | primary | metadata |
 
-Se `primary.enabled` for `false`, nenhum job de extração é enfileirado para aquela evidência.
+Se `primary.enabled` for `false`, o primary não roda; extractors standalone (`ocr`, `html`, `spreadsheet`, `office`) ainda enfileiram quando habilitados.
 
 ## Tipos Rust
 
 Definições em [`meada-core/src/config/extractors.rs`](../crates/meada-core/src/config/extractors.rs):
 
 - `ExtractorsConfig`
-- `MetadataExtractorConfig`, `ArchiveExtractorConfig`, `PdfExtractorConfig`, `RegexExtractorConfig`
+- `MetadataExtractorConfig`, `ArchiveExtractorConfig`, `PdfExtractorConfig`, `RegexExtractorConfig`, `OcrExtractorConfig`, `HtmlExtractorConfig`, `SpreadsheetExtractorConfig`, `OfficeExtractorConfig`
 
 Para criar novos extractors e registrá-los, veja [extractors.md](extractors.md).

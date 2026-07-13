@@ -1,0 +1,25 @@
+[package]
+name = "transcription-extractor"
+version.workspace = true
+edition.workspace = true
+build = "build.rs"
+
+[dependencies]
+async-trait = { workspace = true }
+bytes = { workspace = true }
+meada-core = { workspace = true }
+meada-extractor = { workspace = true }
+meada-storage = { workspace = true }
+reqwest = { workspace = true, features = ["multipart", "stream"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[build-dependencies]
+serde_yaml = { workspace = true }
+
+[dev-dependencies]
+meada-extractor = { workspace = true, features = ["testing"] }
+meada-storage = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

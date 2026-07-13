@@ -23,6 +23,11 @@ members = [
     "crates/extractors/pdf-extractor",
     "crates/extractors/regex-extractor",
     "crates/extractors/primary-extractor",
+    "crates/extractors/ocr-extractor",
+    "crates/extractors/html-extractor",
+    "crates/extractors/spreadsheet-extractor",
+    "crates/extractors/office-extractor",
+    "crates/extractors/transcription-extractor",
 ]
 
 [workspace.package]
@@ -69,6 +74,15 @@ archive-extractor = { path = "crates/extractors/archive-extractor" }
 pdf-extractor = { path = "crates/extractors/pdf-extractor" }
 regex-extractor = { path = "crates/extractors/regex-extractor" }
 primary-extractor = { path = "crates/extractors/primary-extractor" }
+ocr-extractor = { path = "crates/extractors/ocr-extractor" }
+transcription-extractor = { path = "crates/extractors/transcription-extractor" }
+html-extractor = { path = "crates/extractors/html-extractor" }
+spreadsheet-extractor = { path = "crates/extractors/spreadsheet-extractor" }
+office-extractor = { path = "crates/extractors/office-extractor" }
+calamine = "0.36"
+csv = "1.3"
+quick-xml = "0.37"
+leptess = "0.14"
 pdf-extract = "0.9"
 lopdf = "0.36"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

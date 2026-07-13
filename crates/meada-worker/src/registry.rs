@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use folder_loader::FolderLoader;
-use meada_core::{Evidence, ExtractorKind, ExtractorsConfig, SourceConfig, is_text_mime};
+use meada_core::{
+    Evidence, ExtractorKind, ExtractorsConfig, SourceConfig, is_office_document_mime,
+    is_spreadsheet_mime, is_text_mime, normalize_mime, office_mime_from_extension,
+};
 use meada_extractor::Extractor;
 use meada_loader::Loader;
 use meada_storage::StorageService;
@@ -10,6 +13,11 @@ use metadata_extractor::MetadataExtractor;
 use pdf_extractor::PdfExtractor;
 use primary_extractor::PrimaryExtractor;
 use regex_extractor::RegexExtractor;
+use ocr_extractor::OcrExtractor;
+use html_extractor::HtmlExtractor;
+use spreadsheet_extractor::SpreadsheetExtractor;
+use office_extractor::OfficeExtractor;
+use transcription_extractor::TranscriptionExtractor;
 
 pub fn resolve_loader(config: &SourceConfig) -> anyhow::Result<Box<dyn Loader>> {
     match config {
@@ -45,6 +53,26 @@ pub fn resolve_extractor(
             storage,
             config.regex.clone(),
         ))),
+        ExtractorKind::Ocr => Ok(Box::new(OcrExtractor::new(
+            storage,
+            config.ocr.clone(),
+        ))),
+        ExtractorKind::Html => Ok(Box::new(HtmlExtractor::new(
+            storage,
+            config.html.clone(),
+        ))),
+        ExtractorKind::Spreadsheet => Ok(Box::new(SpreadsheetExtractor::new(
+            storage,
+            config.spreadsheet.clone(),
+        ))),
+        ExtractorKind::Office => Ok(Box::new(OfficeExtractor::new(
+            storage,
+            config.office.clone(),
+        ))),
+        ExtractorKind::Transcription => Ok(Box::new(TranscriptionExtractor::new(
+            storage,
+            config.transcription.clone(),
+        ))),
         ExtractorKind::DerivedTest => {
             Ok(Box::new(crate::testing::DerivedTestExtractor::new(storage)))
         }
@@ -52,8 +80,24 @@ pub fn resolve_extractor(
 }
 
 fn candidate_extractors_for_mime(mime: &str) -> &'static [ExtractorKind] {
+    let mime = normalize_mime(mime);
     if mime == "application/x-derived-test-parent" {
         return &[ExtractorKind::DerivedTest];
+    }
+    if mime.starts_with("image/") {
+        return &[ExtractorKind::Primary, ExtractorKind::Ocr];
+    }
+    if mime.starts_with("text/html") {
+        return &[ExtractorKind::Primary, ExtractorKind::Html];
+    }
+    if is_spreadsheet_mime(mime) {
+        return &[ExtractorKind::Primary, ExtractorKind::Spreadsheet];
+    }
+    if is_office_document_mime(mime) {
+        return &[ExtractorKind::Primary, ExtractorKind::Office];
+    }
+    if mime.starts_with("audio/") || mime.starts_with("video/") {
+        return &[ExtractorKind::Primary, ExtractorKind::Transcription];
     }
     &[ExtractorKind::Primary]
 }
@@ -82,6 +126,26 @@ pub fn mime_from_extension(extension: &str) -> Option<&'static str> {
         "7z" => Some("application/x-7z-compressed"),
         "rar" => Some("application/vnd.rar"),
         "pdf" => Some("application/pdf"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "tiff" | "tif" => Some("image/tiff"),
+        "html" | "htm" => Some("text/html"),
+        "xlsx" | "xlsm" => Some(meada_core::MIME_XLSX),
+        "ods" => Some(meada_core::MIME_ODS),
+        "csv" => Some(meada_core::MIME_CSV),
+        "docx" => Some(meada_core::MIME_DOCX),
+        "odt" => Some(meada_core::MIME_ODT),
+        "mp3" => Some("audio/mpeg"),
+        "wav" => Some("audio/wav"),
+        "ogg" => Some("audio/ogg"),
+        "m4a" => Some("audio/mp4"),
+        "mp4" => Some("video/mp4"),
+        "webm" => Some("video/webm"),
+        "mkv" => Some("video/x-matroska"),
+        "mov" => Some("video/quicktime"),
+        "avi" => Some("video/x-msvideo"),
         _ => None,
     }
 }
@@ -89,6 +153,23 @@ pub fn mime_from_extension(extension: &str) -> Option<&'static str> {
 pub fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"%PDF") {
         return Some("application/pdf");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("image/png");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        return Some("image/webp");
+    }
+    if (bytes.starts_with(b"II*\x00") || bytes.starts_with(b"MM\x00*"))
+        && bytes.len() >= 4
+    {
+        return Some("image/tiff");
     }
     if bytes.starts_with(b"PK\x03\x04")
         || bytes.starts_with(b"PK\x05\x06")
@@ -116,6 +197,25 @@ pub fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
     {
         return Some("application/x-tar");
     }
+    if bytes.starts_with(b"ID3") {
+        return Some("audio/mpeg");
+    }
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+        return Some("audio/wav");
+    }
+    if bytes.len() >= 8 && bytes.get(4..8) == Some(b"ftyp") {
+        let brand = bytes.get(8..12).unwrap_or(b"");
+        if brand.starts_with(b"M4A") || brand.starts_with(b"mp4") {
+            return Some("audio/mp4");
+        }
+        return Some("video/mp4");
+    }
+    if bytes.starts_with(b"OggS") {
+        return Some("audio/ogg");
+    }
+    if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return Some("video/webm");
+    }
     None
 }
 
@@ -131,6 +231,9 @@ pub fn effective_mime(
     extension: Option<&str>,
     declared: Option<&str>,
 ) -> Option<String> {
+    if let Some(mime) = extension.and_then(office_mime_from_extension) {
+        return Some(mime.to_string());
+    }
     if let Some(bytes) = bytes {
         if let Some(sniffed) = sniff_mime(bytes) {
             return Some(sniffed.to_string());
@@ -227,6 +330,33 @@ mod tests {
     }
 
     #[test]
+    fn sniff_mime_detects_jpeg_and_png() {
+        assert_eq!(
+            sniff_mime(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            sniff_mime(b"\x89PNG\r\n\x1a\n"),
+            Some("image/png")
+        );
+    }
+
+    #[test]
+    fn effective_mime_sniffs_jpeg_without_extension() {
+        assert_eq!(
+            effective_mime(Some(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00]), Some("jpg"), None),
+            Some("image/jpeg".to_string())
+        );
+    }
+
+    #[test]
+    fn mime_from_extension_maps_common_image_types() {
+        assert_eq!(mime_from_extension("jpg"), Some("image/jpeg"));
+        assert_eq!(mime_from_extension("PNG"), Some("image/png"));
+        assert_eq!(mime_from_extension("webp"), Some("image/webp"));
+    }
+
+    #[test]
     fn extractors_for_mime_returns_primary_for_zip() {
         assert_eq!(
             extractors_for_mime("application/zip", &ExtractorsConfig::default()),
@@ -258,15 +388,89 @@ mod tests {
     }
 
     #[test]
-    fn extractors_for_mime_returns_primary_for_image() {
+    fn extractors_for_mime_returns_primary_and_ocr_for_image() {
         assert_eq!(
             extractors_for_mime("image/jpeg", &ExtractorsConfig::default()),
+            vec![ExtractorKind::Primary, ExtractorKind::Ocr]
+        );
+    }
+
+    #[test]
+    fn extractors_for_mime_returns_primary_and_html_for_text_html() {
+        assert_eq!(
+            extractors_for_mime("text/html", &ExtractorsConfig::default()),
+            vec![ExtractorKind::Primary, ExtractorKind::Html]
+        );
+    }
+
+    #[test]
+    fn effective_mime_prefers_office_extension_over_zip_sniff() {
+        let xlsx_bytes = b"PK\x03\x04";
+        assert_eq!(
+            effective_mime(Some(xlsx_bytes), Some("xlsx"), None),
+            Some(meada_core::MIME_XLSX.to_string())
+        );
+    }
+
+    #[test]
+    fn extractors_for_mime_returns_primary_and_spreadsheet_for_csv() {
+        assert_eq!(
+            extractors_for_mime(meada_core::MIME_CSV, &ExtractorsConfig::default()),
+            vec![ExtractorKind::Primary, ExtractorKind::Spreadsheet]
+        );
+    }
+
+    #[test]
+    fn extractors_for_mime_returns_primary_and_office_for_docx() {
+        assert_eq!(
+            extractors_for_mime(meada_core::MIME_DOCX, &ExtractorsConfig::default()),
+            vec![ExtractorKind::Primary, ExtractorKind::Office]
+        );
+    }
+
+    #[test]
+    fn mime_from_extension_maps_html() {
+        assert_eq!(mime_from_extension("html"), Some("text/html"));
+        assert_eq!(mime_from_extension("htm"), Some("text/html"));
+    }
+
+    #[test]
+    fn extractors_for_mime_returns_primary_and_transcription_for_audio() {
+        let config = ExtractorsConfig {
+            transcription: meada_core::TranscriptionExtractorConfig {
+                enabled: true,
+                ..meada_core::TranscriptionExtractorConfig::default()
+            },
+            ..ExtractorsConfig::default()
+        };
+        assert_eq!(
+            extractors_for_mime("audio/mpeg", &config),
+            vec![ExtractorKind::Primary, ExtractorKind::Transcription]
+        );
+    }
+
+    #[test]
+    fn extractors_for_mime_skips_disabled_transcription() {
+        assert_eq!(
+            extractors_for_mime("video/mp4", &ExtractorsConfig::default()),
             vec![ExtractorKind::Primary]
         );
     }
+
     #[test]
-    fn extractors_for_mime_skips_disabled_primary_for_image() {
-        assert!(extractors_for_mime("image/jpeg", &config_with_primary_disabled()).is_empty());
+    fn sniff_mime_detects_mp3_id3_and_wav() {
+        assert_eq!(sniff_mime(b"ID3\x04\x00"), Some("audio/mpeg"));
+        assert_eq!(
+            sniff_mime(b"RIFF\x00\x00\x00\x00WAVEfmt "),
+            Some("audio/wav")
+        );
+    }
+    #[test]
+    fn extractors_for_mime_skips_disabled_extractors_for_image() {
+        assert_eq!(
+            extractors_for_mime("image/jpeg", &config_with_primary_disabled()),
+            vec![ExtractorKind::Ocr]
+        );
     }
 
     #[test]

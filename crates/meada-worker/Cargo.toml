@@ -18,6 +18,11 @@ archive-extractor = { workspace = true }
 pdf-extractor = { workspace = true }
 regex-extractor = { workspace = true }
 primary-extractor = { workspace = true }
+ocr-extractor = { workspace = true }
+html-extractor = { workspace = true }
+spreadsheet-extractor = { workspace = true }
+office-extractor = { workspace = true }
+transcription-extractor = { workspace = true }
 
 anyhow = { workspace = true }
 async-trait = { workspace = true }
@@ -35,3 +40,4 @@ meada = { path = "../meada" }
 meada-api = { path = "../meada-api" }
 tempfile = "3"
 zip = { workspace = true }
+image = { workspace = true }

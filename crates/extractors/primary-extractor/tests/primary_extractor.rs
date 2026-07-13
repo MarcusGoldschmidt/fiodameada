@@ -65,6 +65,22 @@ fn handlers_for_text_include_metadata_and_regex() {
 }
 
 #[test]
+fn handlers_for_csv_skip_regex_when_spreadsheet_extract_text_enabled() {
+    let config = ExtractorsConfig::default();
+    let handlers = primary_handlers_for_mime(
+        meada_core::MIME_CSV,
+        &config,
+        &json!({}),
+        b"name,cpf\nJane,987.654.321-00\n",
+        "data/contacts.csv",
+    );
+
+    let ids: Vec<_> = handlers.iter().map(|handler| handler.id()).collect();
+    assert!(ids.contains(&primary_handler::METADATA));
+    assert!(!ids.contains(&primary_handler::REGEX));
+}
+
+#[test]
 fn handlers_skip_metadata_when_tagged() {
     let config = ExtractorsConfig::default();
     let properties = json!({

@@ -105,6 +105,48 @@ fn flatten_artifact_value(value: &ArtifactValue) -> Vec<String> {
             }
             parts
         }
+        ArtifactValue::HtmlDocument { data } => {
+            let mut parts = Vec::new();
+            if let Some(title) = &data.title {
+                parts.push(title.clone());
+            }
+            for entry in &data.meta {
+                if let Some(name) = &entry.name {
+                    parts.push(name.clone());
+                }
+                if let Some(property) = &entry.property {
+                    parts.push(property.clone());
+                }
+                parts.push(entry.content.clone());
+            }
+            for link in &data.links {
+                parts.push(link.href.clone());
+                parts.push(link.text.clone());
+            }
+            parts
+        }
+        ArtifactValue::SpreadsheetDocument { data } => {
+            let mut parts = Vec::new();
+            for sheet in &data.sheets {
+                parts.push(sheet.name.clone());
+                for row in &sheet.rows {
+                    for cell in row {
+                        if !cell.is_empty() {
+                            parts.push(cell.clone());
+                        }
+                    }
+                }
+            }
+            parts
+        }
+        ArtifactValue::OfficeDocument { data } => {
+            let mut parts = Vec::new();
+            if let Some(title) = &data.title {
+                parts.push(title.clone());
+            }
+            parts.extend(data.paragraphs.clone());
+            parts
+        }
     }
 }
 
