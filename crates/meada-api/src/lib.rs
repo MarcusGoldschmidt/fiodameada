@@ -6,8 +6,9 @@ pub mod search;
 pub mod views;
 
 pub use browse::{
-    get_artifact, get_case, get_evidence_detail, get_job_detail, get_source, list_artifacts,
-    list_cases, list_evidences, list_jobs, list_sources, parse_job_status,
+    get_artifact, get_case, get_evidence_detail, get_extractor_run_detail, get_job_detail,
+    get_loader_pagination_detail, get_source, list_artifacts, list_cases, list_evidences,
+    list_jobs, list_sources, parse_job_status,
 };
 pub use content::{content_disposition, open_evidence_content, EvidenceContentMeta};
 pub use db::{DEFAULT_DATA_DIR, connect_db, validate_data_dir};

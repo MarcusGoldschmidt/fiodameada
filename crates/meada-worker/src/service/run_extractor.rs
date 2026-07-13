@@ -20,6 +20,7 @@ use crate::service::artifacts::persist_artifacts;
 use crate::service::derived_evidences::persist_derived_evidences;
 use crate::service::extractors_config::get_extractors_config;
 use crate::service::record_error::record_extractor_run_outcome;
+use crate::service::session_events::{SessionEventParent, flush_session_events};
 use crate::util::{job_status, parse_record_id, record_id_to_string};
 
 pub async fn handle_run_extractor(
@@ -96,18 +97,27 @@ async fn handle_run_extractor_inner(
     .map_err(RuntimeError::from)?;
 
     let started = Instant::now();
-    match run_extraction(ctx, &payload, &evidence).await {
-        Ok(artifacts_count) => {
+    match run_extraction(ctx, &payload, &evidence, &extractor_run.id).await {
+        Ok((artifacts_count, events)) => {
             extractor_runs::complete_extractor_run(
                 &ctx.db,
                 CompleteExtractorRunInput {
-                    extractor_run_id: extractor_run.id,
+                    extractor_run_id: extractor_run.id.clone(),
                     artifacts_count,
                     duration_ms: started.elapsed().as_millis() as u64,
                 },
             )
             .await
             .map_err(RuntimeError::from)?;
+
+            flush_session_events(
+                ctx,
+                &case_id,
+                SessionEventParent::ExtractorRun(extractor_run.id),
+                events,
+            )
+            .await?;
+
             Ok(())
         }
         Err(err) => {
@@ -128,7 +138,8 @@ async fn run_extraction(
     ctx: &WorkerContext,
     payload: &RunExtractorPayload,
     evidence: &meada_core::Evidence,
-) -> Result<u64, RuntimeError> {
+    _extractor_run_id: &RecordId,
+) -> Result<(u64, Vec<meada_core::SessionEvent>), RuntimeError> {
     let case_id = parse_record_id(&payload.case_id).map_err(RuntimeError::from)?;
     let evidence_id = parse_record_id(&payload.evidence_id).map_err(RuntimeError::from)?;
 
@@ -157,6 +168,7 @@ async fn run_extraction(
         pagination.clone(),
         evidence_input.clone(),
         ctx.config.inline_threshold,
+        ctx.config.session_events,
     )
     .map_err(RuntimeError::from)?;
 
@@ -169,7 +181,7 @@ async fn run_extraction(
     persist_artifacts(ctx, &case_id, &evidence_id, &result.artifacts).await?;
     persist_derived_evidences(ctx, evidence, &result.evidences).await?;
 
-    Ok(artifacts_count)
+    Ok((artifacts_count, result.events))
 }
 
 #[tracing::instrument(skip(ctx), fields(case_id = %record_id_to_string(case_id), evidence_id = %record_id_to_string(evidence_id), extractor_kind = %extractor_kind))]

@@ -186,7 +186,7 @@ Fluxo no SurrealBus (backend usado em testes E2E):
 ```mermaid
 stateDiagram-v2
     [*] --> Queued: enqueue_job
-    Queued --> Running: claim_next_job
+    Queued --> Running: claim_next_job_for_topics
     Running --> Completed: complete_job
     Running --> Skipped: skip_job
     Running --> Retrying: fail_job (retryable)
@@ -198,14 +198,19 @@ stateDiagram-v2
 | Transição | Função | Arquivo |
 |-----------|--------|---------|
 | Enqueue | `jobs::enqueue_job` | [`jobs.rs`](../crates/meada-db/src/jobs.rs) |
-| Claim | `jobs::claim_next_job` | [`jobs.rs`](../crates/meada-db/src/jobs.rs) |
+| Claim (single topic) | `jobs::claim_next_job` | [`jobs.rs`](../crates/meada-db/src/jobs.rs) |
+| Claim (cross-topic) | `jobs::claim_next_job_for_topics` | [`jobs.rs`](../crates/meada-db/src/jobs.rs) |
 | Complete | `jobs::complete_job` | [`jobs.rs`](../crates/meada-db/src/jobs.rs) |
 | Skip | `jobs::skip_job` | [`jobs.rs`](../crates/meada-db/src/jobs.rs) |
 | Retry | `jobs::fail_job` | [`jobs.rs`](../crates/meada-db/src/jobs.rs) |
 | Dead | `jobs::dead_job` | [`jobs.rs`](../crates/meada-db/src/jobs.rs) |
-| Poll loop | `SurrealBus` | [`surreal/mod.rs`](../crates/meada-bus/src/surreal/mod.rs) |
+| Poll loop | `DbJobRuntime` | [`db_workers.rs`](../crates/meada-bus/src/db_workers.rs) |
 
 Leases expirados são recuperados em background via `recover_expired_leases`, devolvendo jobs `Running` para `Retrying`.
+
+### Claim cross-topic
+
+O `DbJobRuntime` (usado por `SurrealBus` e `MemoryBus` com DB) mantém um pool global de workers. Cada worker chama `claim_next_job_for_topics` com a lista de topics registrados e claima o job **mais antigo** (`ORDER BY created_at ASC`) entre eles — uma query atômica por iteração, em vez de round-robin por topic.
 
 ### Regra principal
 

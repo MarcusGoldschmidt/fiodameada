@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use meada_core::merge_primary_skip_handlers;
 use serde::{Deserialize, Serialize};
 
 /// Dados fornecidos pelo extractor ao criar uma evidência derivada.
@@ -9,6 +10,15 @@ pub struct DerivedEvidenceSpec {
     pub id: String,
     pub content_type: Option<String>,
     pub properties: serde_json::Value,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip_primary_handlers: Vec<String>,
+}
+
+/// Monta `properties` persistidas, incluindo `primary_skip_handlers` quando definido.
+pub fn derived_evidence_properties(spec: &DerivedEvidenceSpec) -> serde_json::Value {
+    let mut properties = spec.properties.clone();
+    merge_primary_skip_handlers(&mut properties, &spec.skip_primary_handlers);
+    properties
 }
 
 /// Evidência derivada produzida por um extractor a partir de uma evidência pai.

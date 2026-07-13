@@ -160,7 +160,7 @@ async fn monitor_reports_avg_timing_by_type() {
             &meada.db,
             &case.id,
             &evidence.id,
-            ExtractorKind::Metadata.as_str(),
+            ExtractorKind::Primary.as_str(),
         )
         .await
         .unwrap();
@@ -174,7 +174,7 @@ async fn monitor_reports_avg_timing_by_type() {
 
         assert!(
             tokio::time::Instant::now() < extract_deadline,
-            "metadata extractor never completed"
+            "primary extractor never completed"
         );
 
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -191,14 +191,14 @@ async fn monitor_reports_avg_timing_by_type() {
     assert!(folder_timing.avg_duration_ms > 0);
     assert!(folder_timing.count_last_hour > 0);
 
-    let metadata_timing = status
+    let primary_timing = status
         .extractor_timings
         .iter()
-        .find(|entry| entry.kind == "metadata")
-        .expect("metadata extractor timing");
-    assert!(metadata_timing.count > 0);
-    assert!(metadata_timing.avg_duration_ms > 0);
-    assert!(metadata_timing.count_last_hour > 0);
+        .find(|entry| entry.kind == "primary")
+        .expect("primary extractor timing");
+    assert!(primary_timing.count > 0);
+    assert!(primary_timing.avg_duration_ms > 0);
+    assert!(primary_timing.count_last_hour > 0);
 
     let monitor_source = source_monitor_info(&source);
     assert_eq!(monitor_source.label, "folder");

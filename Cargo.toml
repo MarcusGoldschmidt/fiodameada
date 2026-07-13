@@ -22,6 +22,7 @@ members = [
     "crates/extractors/archive-extractor",
     "crates/extractors/pdf-extractor",
     "crates/extractors/regex-extractor",
+    "crates/extractors/primary-extractor",
 ]
 
 [workspace.package]
@@ -67,6 +68,7 @@ metadata-extractor = { path = "crates/extractors/metadata-extractor" }
 archive-extractor = { path = "crates/extractors/archive-extractor" }
 pdf-extractor = { path = "crates/extractors/pdf-extractor" }
 regex-extractor = { path = "crates/extractors/regex-extractor" }
+primary-extractor = { path = "crates/extractors/primary-extractor" }
 pdf-extract = "0.9"
 lopdf = "0.36"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

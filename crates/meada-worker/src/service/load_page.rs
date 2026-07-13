@@ -10,6 +10,7 @@ use crate::context::WorkerContext;
 use crate::registry::resolve_loader;
 use crate::service::items::persist_items;
 use crate::service::record_error::record_loader_pagination_outcome;
+use crate::service::session_events::{SessionEventParent, flush_session_events};
 use crate::service::start_run::enqueue_load_pagination;
 use crate::session::FsLoaderSession;
 use crate::util::{job_status, parse_record_id, source_kind};
@@ -125,6 +126,7 @@ async fn handle_load_pagination_inner(
             runtime_loader::execute_runtime_loader(
                 pagination.pagination.clone(),
                 ctx.config.inline_threshold,
+                ctx.config.session_events,
                 Path::new(script),
                 &resolved_params,
             )
@@ -136,6 +138,7 @@ async fn handle_load_pagination_inner(
             let mut session = FsLoaderSession::new(
                 pagination.pagination.clone(),
                 ctx.config.inline_threshold,
+                ctx.config.session_events,
             )
             .map_err(|err| RuntimeError::Other {
                 message: err.to_string(),
@@ -209,6 +212,14 @@ async fn handle_load_pagination_inner(
                         duration_ms: started.elapsed().as_millis() as u64,
                     },
                 },
+            )
+            .await?;
+
+            flush_session_events(
+                ctx,
+                &case_id,
+                SessionEventParent::LoaderPagination(pagination.id.clone()),
+                result.events,
             )
             .await?;
 

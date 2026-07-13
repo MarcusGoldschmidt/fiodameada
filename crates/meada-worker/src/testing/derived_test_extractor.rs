@@ -63,6 +63,7 @@ impl Extractor for DerivedTestExtractor {
                     id: "child.txt".to_string(),
                     content_type: Some("text/plain".to_string()),
                     properties: serde_json::json!({ "derived": true }),
+                    skip_primary_handlers: Vec::new(),
                 },
                 Bytes::from(data),
             )

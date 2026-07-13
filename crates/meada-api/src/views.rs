@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use meada::core::{
-    Artifact, Case, Evidence, ExtractorRun, Job, JobEventKind, JobStatus, ProcessingStatus,
-    Source,
+    Artifact, Case, Evidence, ExtractorRun, Job, JobEventKind, JobStatus, LoaderPagination,
+    LoaderPaginationStatus, ProcessingStatus, SessionEventLevel, SessionEventRecord, Source,
 };
 use meada_worker::record_id_to_string;
 use serde::Serialize;
@@ -102,6 +102,43 @@ pub struct ExtractorRunView {
     pub metrics_duration_ms: u64,
     pub error: Option<String>,
     pub created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub struct SessionEventView {
+    pub id: String,
+    pub level: SessionEventLevel,
+    pub message: String,
+    pub properties: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub struct LoaderPaginationView {
+    pub id: String,
+    pub case_id: String,
+    pub source_id: String,
+    pub loader_run_id: String,
+    pub pagination_key: String,
+    pub status: LoaderPaginationStatus,
+    pub items_count: u64,
+    pub pages_count: u64,
+    pub error: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub struct LoaderPaginationDetailView {
+    #[serde(flatten)]
+    pub pagination: LoaderPaginationView,
+    pub events: Vec<SessionEventView>,
+}
+
+#[derive(Serialize)]
+pub struct ExtractorRunDetailView {
+    #[serde(flatten)]
+    pub run: ExtractorRunView,
+    pub events: Vec<SessionEventView>,
 }
 
 #[derive(Serialize)]
@@ -281,6 +318,55 @@ impl From<&meada::core::JobEvent> for JobEventView {
             payload: event.payload.clone(),
             created_at: event.created_at,
         }
+    }
+}
+
+impl From<&SessionEventRecord> for SessionEventView {
+    fn from(event: &SessionEventRecord) -> Self {
+        Self {
+            id: record_id_to_string(&event.id),
+            level: event.level,
+            message: event.message.clone(),
+            properties: event.properties.clone(),
+            created_at: event.created_at,
+        }
+    }
+}
+
+impl From<&LoaderPagination> for LoaderPaginationView {
+    fn from(pagination: &LoaderPagination) -> Self {
+        Self {
+            id: record_id_to_string(&pagination.id),
+            case_id: record_id_to_string(&pagination.case_id),
+            source_id: record_id_to_string(&pagination.source_id),
+            loader_run_id: record_id_to_string(&pagination.loader_run_id),
+            pagination_key: pagination.pagination_key.clone(),
+            status: pagination.status.clone(),
+            items_count: pagination.items_count,
+            pages_count: pagination.pages_count,
+            error: pagination.error.clone(),
+            created_at: pagination.created_at,
+        }
+    }
+}
+
+pub fn loader_pagination_detail(
+    pagination: &LoaderPagination,
+    events: Vec<SessionEventRecord>,
+) -> LoaderPaginationDetailView {
+    LoaderPaginationDetailView {
+        pagination: LoaderPaginationView::from(pagination),
+        events: events.iter().map(SessionEventView::from).collect(),
+    }
+}
+
+pub fn extractor_run_detail(
+    run: &ExtractorRun,
+    events: Vec<SessionEventRecord>,
+) -> ExtractorRunDetailView {
+    ExtractorRunDetailView {
+        run: ExtractorRunView::from(run),
+        events: events.iter().map(SessionEventView::from).collect(),
     }
 }
 

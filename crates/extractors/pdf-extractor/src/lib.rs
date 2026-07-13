@@ -1,5 +1,5 @@
 mod images;
-mod text;
+pub mod text;
 
 // TODO: ocr-extractor — extrair texto de evidências image/* (derivadas ou nativas)
 // TODO: considerar renderização de página inteira como imagem (requer pdfium, fora do escopo)
@@ -7,7 +7,7 @@ mod text;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use meada_core::PdfExtractorConfig;
+use meada_core::{PdfExtractorConfig, primary_handler};
 use meada_extractor::{
     DerivedEvidenceSpec, EvidenceInput, Extractor, ExtractorError, ExtractorSession, Pagination,
     RetryableReason, SkipReason, read_bytes, resolve_content_source,
@@ -15,8 +15,8 @@ use meada_extractor::{
 use meada_storage::StorageService;
 use serde_json::json;
 
-use crate::images::extract_images;
-use crate::text::extract_text;
+pub use images::{ExtractedImage, extract_images};
+pub use text::extract_text;
 
 pub struct PdfExtractor {
     storage: Arc<dyn StorageService>,
@@ -32,6 +32,61 @@ impl PdfExtractor {
 fn is_pdf(evidence: &EvidenceInput) -> bool {
     evidence.mime_type.as_deref() == Some("application/pdf")
         || evidence.storage_content_type.as_deref() == Some("application/pdf")
+}
+
+pub async fn emit_pdf_derivatives(
+    session: &mut dyn ExtractorSession,
+    bytes: &[u8],
+    config: &PdfExtractorConfig,
+) -> Result<bool, ExtractorError> {
+    let mut emitted = false;
+
+    if config.extract_text {
+        if let Some((text, page_count)) = extract_text(bytes) {
+            let spec = DerivedEvidenceSpec {
+                id: "text".to_string(),
+                content_type: Some("text/plain; charset=utf-8".to_string()),
+                skip_primary_handlers: vec![primary_handler::METADATA.to_string()],
+                properties: json!({
+                    "extracted_text": true,
+                    "source_extractor": "pdf",
+                    "page_count": page_count,
+                }),
+            };
+
+            session
+                .add_evidence(spec, Bytes::from(text.into_bytes()))
+                .await
+                .map_err(ExtractorError::Retryable)?;
+            emitted = true;
+        }
+    }
+
+    if config.extract_images {
+        for image in extract_images(bytes) {
+            let spec = DerivedEvidenceSpec {
+                id: format!("image/{}", image.image_index),
+                content_type: Some(image.content_type.clone()),
+                skip_primary_handlers: vec![primary_handler::METADATA.to_string()],
+                properties: json!({
+                    "source_extractor": "pdf",
+                    "image_index": image.image_index,
+                    "page": image.page,
+                    "pdf_filter": image.pdf_filter,
+                    "width": image.width,
+                    "height": image.height,
+                }),
+            };
+
+            session
+                .add_evidence(spec, Bytes::from(image.data))
+                .await
+                .map_err(ExtractorError::Retryable)?;
+            emitted = true;
+        }
+    }
+
+    Ok(emitted)
 }
 
 #[async_trait::async_trait]
@@ -66,52 +121,7 @@ impl Extractor for PdfExtractor {
                 })
             })?;
 
-        let mut emitted = false;
-
-        if self.config.extract_text {
-            if let Some((text, page_count)) = extract_text(&bytes) {
-                let spec = DerivedEvidenceSpec {
-                    id: "text".to_string(),
-                    content_type: Some("text/plain; charset=utf-8".to_string()),
-                    properties: json!({
-                        "extracted_text": true,
-                        "source_extractor": "pdf",
-                        "page_count": page_count,
-                    }),
-                };
-
-                session
-                    .add_evidence(spec, Bytes::from(text.into_bytes()))
-                    .await
-                    .map_err(ExtractorError::Retryable)?;
-                emitted = true;
-            }
-        }
-
-        if self.config.extract_images {
-            for image in extract_images(&bytes) {
-                let spec = DerivedEvidenceSpec {
-                    id: format!("image/{}", image.image_index),
-                    content_type: Some(image.content_type.clone()),
-                    properties: json!({
-                        "source_extractor": "pdf",
-                        "image_index": image.image_index,
-                        "page": image.page,
-                        "pdf_filter": image.pdf_filter,
-                        "width": image.width,
-                        "height": image.height,
-                    }),
-                };
-
-                session
-                    .add_evidence(spec, Bytes::from(image.data))
-                    .await
-                    .map_err(ExtractorError::Retryable)?;
-                emitted = true;
-            }
-        }
-
-        if !emitted {
+        if !emit_pdf_derivatives(session, &bytes, &self.config).await? {
             return Err(ExtractorError::Skipped(SkipReason::NotApplicable {
                 reason: "no text or images extracted from PDF".to_string(),
             }));

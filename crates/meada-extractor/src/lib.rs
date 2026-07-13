@@ -16,7 +16,7 @@ pub use artifact::{
     MetadataValue, RegexMatchEntry, RegexMatchesValue,
 };
 pub use derived_evidence::{
-    DerivedEvidence, DerivedEvidenceContent, DerivedEvidenceSpec,
+    DerivedEvidence, DerivedEvidenceContent, DerivedEvidenceSpec, derived_evidence_properties,
 };
 pub use error::{ExtractorError, FatalReason, RetryableReason, SkipReason};
 pub use content::{ContentSource, local_path, open_reader, read_bytes, resolve_content_source};

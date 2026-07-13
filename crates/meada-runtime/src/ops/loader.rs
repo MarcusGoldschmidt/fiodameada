@@ -55,6 +55,24 @@ pub async fn op_loader_add_child_page(
 }
 
 #[op2]
+pub async fn op_loader_event(
+    state: Rc<RefCell<OpState>>,
+    #[string] level: String,
+    #[string] message: String,
+    #[serde] properties: Option<serde_json::Value>,
+) -> Result<(), JsErrorBox> {
+    let level = meada_core::SessionEventLevel::parse(&level).ok_or_else(|| {
+        JsErrorBox::generic(format!("invalid session event level: {level}"))
+    })?;
+    let properties = properties.unwrap_or_else(|| serde_json::json!({}));
+    let bridge = state.borrow().borrow::<LoaderSessionBridge>().clone();
+    bridge
+        .event(level, message, properties)
+        .await
+        .map_err(|error| JsErrorBox::generic(error.to_string()))
+}
+
+#[op2]
 pub async fn op_loader_add_item(
     state: Rc<RefCell<OpState>>,
     #[serde] spec: ItemSpecJs,

@@ -1,0 +1,25 @@
+[package]
+name = "primary-extractor"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+archive-extractor = { workspace = true }
+async-trait = { workspace = true }
+meada-core = { workspace = true }
+meada-extractor = { workspace = true }
+meada-runtime = { workspace = true }
+meada-storage = { workspace = true }
+metadata-extractor = { workspace = true }
+pdf-extractor = { workspace = true }
+regex-extractor = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+bytes = { workspace = true }
+meada-extractor = { workspace = true, features = ["testing"] }
+meada-storage = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

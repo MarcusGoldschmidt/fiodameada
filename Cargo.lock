@@ -4871,6 +4871,7 @@ dependencies = [
  "deno_ast",
  "deno_core",
  "deno_error",
+ "meada-core",
  "meada-loader",
  "reqwest 0.12.28",
  "scraper",
@@ -4954,6 +4955,7 @@ dependencies = [
  "meada-telemetry",
  "metadata-extractor",
  "pdf-extractor",
+ "primary-extractor",
  "regex-extractor",
  "runtime-loader",
  "serde",
@@ -5959,6 +5961,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "primary-extractor"
+version = "0.1.0"
+dependencies = [
+ "archive-extractor",
+ "async-trait",
+ "bytes",
+ "meada-core",
+ "meada-extractor",
+ "meada-runtime",
+ "meada-storage",
+ "metadata-extractor",
+ "pdf-extractor",
+ "regex-extractor",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "primeorder"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6396,6 +6417,7 @@ dependencies = [
 name = "regex-extractor"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "bytes",
  "meada-core",

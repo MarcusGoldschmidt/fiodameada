@@ -8,6 +8,7 @@ use meada_storage::StorageService;
 use archive_extractor::ArchiveExtractor;
 use metadata_extractor::MetadataExtractor;
 use pdf_extractor::PdfExtractor;
+use primary_extractor::PrimaryExtractor;
 use regex_extractor::RegexExtractor;
 
 pub fn resolve_loader(config: &SourceConfig) -> anyhow::Result<Box<dyn Loader>> {
@@ -27,6 +28,10 @@ pub fn resolve_extractor(
     config: &ExtractorsConfig,
 ) -> anyhow::Result<Box<dyn Extractor>> {
     match kind {
+        ExtractorKind::Primary => Ok(Box::new(PrimaryExtractor::new(
+            storage,
+            config.clone(),
+        ))),
         ExtractorKind::Metadata => Ok(Box::new(MetadataExtractor::new(storage))),
         ExtractorKind::Archive => Ok(Box::new(ArchiveExtractor::new(
             storage,
@@ -46,36 +51,11 @@ pub fn resolve_extractor(
     }
 }
 
-fn is_archive_mime(mime: &str) -> bool {
-    matches!(
-        mime,
-        "application/zip"
-            | "application/x-zip-compressed"
-            | "application/x-tar"
-            | "application/gzip"
-            | "application/x-gzip"
-            | "application/x-bzip2"
-            | "application/x-xz"
-            | "application/x-7z-compressed"
-            | "application/vnd.rar"
-            | "application/x-rar-compressed"
-    )
-}
-
 fn candidate_extractors_for_mime(mime: &str) -> &'static [ExtractorKind] {
     if mime == "application/x-derived-test-parent" {
         return &[ExtractorKind::DerivedTest];
     }
-    if is_archive_mime(mime) {
-        return &[ExtractorKind::Archive];
-    }
-    if mime == "application/pdf" {
-        return &[ExtractorKind::Metadata, ExtractorKind::Pdf];
-    }
-    if is_readable_mime(mime) {
-        return &[ExtractorKind::Metadata, ExtractorKind::Regex];
-    }
-    &[ExtractorKind::Metadata]
+    &[ExtractorKind::Primary]
 }
 
 pub fn extractors_for_mime(mime: &str, config: &ExtractorsConfig) -> Vec<ExtractorKind> {
@@ -86,6 +66,7 @@ pub fn extractors_for_mime(mime: &str, config: &ExtractorsConfig) -> Vec<Extract
         .collect()
 }
 
+#[allow(dead_code)]
 pub fn is_readable_mime(mime: &str) -> bool {
     is_text_mime(mime)
 }
@@ -165,7 +146,7 @@ pub fn effective_mime(
 mod tests {
     use super::*;
     use chrono::Utc;
-    use meada_core::{MetadataExtractorConfig, PdfExtractorConfig, ProcessingStatus};
+    use meada_core::{PdfExtractorConfig, PrimaryExtractorConfig, ProcessingStatus};
     use surrealdb::types::RecordId;
 
     fn evidence_with_mime(mime_type: Option<&str>) -> Evidence {
@@ -194,9 +175,9 @@ mod tests {
         }
     }
 
-    fn config_with_metadata_disabled() -> ExtractorsConfig {
+    fn config_with_primary_disabled() -> ExtractorsConfig {
         ExtractorsConfig {
-            metadata: MetadataExtractorConfig { enabled: false },
+            primary: PrimaryExtractorConfig { enabled: false },
             ..ExtractorsConfig::default()
         }
     }
@@ -246,10 +227,10 @@ mod tests {
     }
 
     #[test]
-    fn extractors_for_mime_returns_archive_for_zip() {
+    fn extractors_for_mime_returns_primary_for_zip() {
         assert_eq!(
             extractors_for_mime("application/zip", &ExtractorsConfig::default()),
-            vec![ExtractorKind::Archive]
+            vec![ExtractorKind::Primary]
         );
     }
 
@@ -261,36 +242,35 @@ mod tests {
     }
 
     #[test]
-    fn extractors_for_mime_returns_pdf_and_metadata_for_pdf() {
+    fn extractors_for_mime_returns_primary_for_pdf() {
         assert_eq!(
             extractors_for_mime("application/pdf", &ExtractorsConfig::default()),
-            vec![ExtractorKind::Metadata, ExtractorKind::Pdf]
+            vec![ExtractorKind::Primary]
         );
     }
 
     #[test]
-    fn extractors_for_mime_returns_regex_for_text_plain() {
+    fn extractors_for_mime_returns_primary_for_text_plain() {
         assert_eq!(
             extractors_for_mime("text/plain", &ExtractorsConfig::default()),
-            vec![ExtractorKind::Metadata, ExtractorKind::Regex]
+            vec![ExtractorKind::Primary]
         );
     }
 
     #[test]
-    fn extractors_for_mime_returns_metadata_only_for_image() {
+    fn extractors_for_mime_returns_primary_for_image() {
         assert_eq!(
             extractors_for_mime("image/jpeg", &ExtractorsConfig::default()),
-            vec![ExtractorKind::Metadata]
+            vec![ExtractorKind::Primary]
         );
     }
-
     #[test]
-    fn extractors_for_mime_skips_disabled_metadata_for_image() {
-        assert!(extractors_for_mime("image/jpeg", &config_with_metadata_disabled()).is_empty());
+    fn extractors_for_mime_skips_disabled_primary_for_image() {
+        assert!(extractors_for_mime("image/jpeg", &config_with_primary_disabled()).is_empty());
     }
 
     #[test]
-    fn extractors_for_mime_skips_disabled_pdf() {
+    fn extractors_for_mime_returns_primary_when_pdf_disabled() {
         let config = ExtractorsConfig {
             pdf: PdfExtractorConfig {
                 enabled: false,
@@ -300,7 +280,7 @@ mod tests {
         };
         assert_eq!(
             extractors_for_mime("application/pdf", &config),
-            vec![ExtractorKind::Metadata]
+            vec![ExtractorKind::Primary]
         );
     }
 

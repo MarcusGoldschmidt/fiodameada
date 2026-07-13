@@ -1,6 +1,8 @@
 pub mod config;
 pub mod format;
 pub mod models;
+pub mod primary_skip;
+pub mod session_events;
 pub mod runtime_error;
 pub mod search_text;
 pub mod text_decode;
@@ -9,6 +11,11 @@ pub mod text_mime;
 pub use config::*;
 pub use format::format_bytes;
 pub use models::*;
+pub use primary_skip::{
+    PRIMARY_SKIP_HANDLERS_KEY, handler as primary_handler, merge_primary_skip_handlers,
+    primary_skip_handlers,
+};
+pub use session_events::SessionEventCollector;
 pub use runtime_error::{FatalReason, RetryableReason, RuntimeError, SkipReason};
 pub use search_text::{
     build_artifact_search_text, build_artifact_search_text_from_json, build_evidence_search_text,

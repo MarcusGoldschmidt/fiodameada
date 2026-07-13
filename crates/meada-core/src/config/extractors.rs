@@ -14,6 +14,8 @@ pub const DEFAULT_ARCHIVE_MAX_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ExtractorsConfig {
     #[serde(default)]
+    pub primary: PrimaryExtractorConfig,
+    #[serde(default)]
     pub metadata: MetadataExtractorConfig,
     #[serde(default)]
     pub archive: ArchiveExtractorConfig,
@@ -21,6 +23,18 @@ pub struct ExtractorsConfig {
     pub pdf: PdfExtractorConfig,
     #[serde(default)]
     pub regex: RegexExtractorConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PrimaryExtractorConfig {
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
+}
+
+impl Default for PrimaryExtractorConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -149,6 +163,7 @@ impl ExtractorsConfig {
 
     pub fn is_enabled(&self, kind: ExtractorKind) -> bool {
         match kind {
+            ExtractorKind::Primary => self.primary.enabled,
             ExtractorKind::Metadata => self.metadata.enabled,
             ExtractorKind::Archive => self.archive.enabled,
             ExtractorKind::Pdf => self.pdf.enabled,
@@ -201,6 +216,7 @@ mod tests {
     #[test]
     fn defaults_enable_all_extractors() {
         let config = ExtractorsConfig::default();
+        assert!(config.is_enabled(ExtractorKind::Primary));
         assert!(config.is_enabled(ExtractorKind::Metadata));
         assert!(config.is_enabled(ExtractorKind::Archive));
         assert!(config.is_enabled(ExtractorKind::Pdf));

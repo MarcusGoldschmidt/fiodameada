@@ -5,7 +5,9 @@ use http_body_util::BodyExt;
 use meada::DB;
 use meada_core::{
     ContentHash, CreateCaseInput, CreateEvidenceInput, CreateSourceInput, EnqueueJobInput,
-    SourceConfig, StorageRef,
+    ExtractorKind, Pagination, PaginationKind, SessionEventInput, SessionEventLevel,
+    SourceConfig, StartLoaderRunInput, StorageRef, UpsertExtractorRunInput,
+    UpsertLoaderPaginationInput,
 };
 use meada_db::{DbConfig, connect};
 use meada_server::app;
@@ -518,4 +520,183 @@ async fn search_endpoint_returns_scored_evidences() {
             .unwrap()
             .contains("annual-summary")
     );
+}
+
+#[tokio::test]
+async fn loader_pagination_detail_returns_session_events() {
+    let db = test_db().await;
+    let storage = test_storage();
+
+    let case = meada_db::cases::create_case(
+        &db,
+        CreateCaseInput {
+            name: "pagination-events".to_string(),
+            description: None,
+            metadata: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+
+    let source = meada_db::sources::create_source(
+        &db,
+        CreateSourceInput {
+            case_id: case.id.clone(),
+            name: "folder".to_string(),
+            config: SourceConfig::folder("/tmp"),
+            enabled: true,
+            schedule: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let run = meada_db::loader_runs::start_loader_run(
+        &db,
+        StartLoaderRunInput {
+            case_id: case.id.clone(),
+            source_id: source.id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let page = meada_db::loader_paginations::upsert_loader_pagination(
+        &db,
+        UpsertLoaderPaginationInput {
+            case_id: case.id.clone(),
+            source_id: source.id.clone(),
+            loader_run_id: run.id.clone(),
+            pagination: Pagination::new("root", PaginationKind::None),
+        },
+    )
+    .await
+    .unwrap();
+
+    meada_db::session_events::record_session_events(
+        &db,
+        vec![SessionEventInput {
+            case_id: case.id.clone(),
+            loader_pagination_id: Some(page.id.clone()),
+            extractor_run_id: None,
+            level: SessionEventLevel::Info,
+            message: "loaded page".to_string(),
+            properties: json!({"items": 1}),
+            created_at: chrono::Utc::now(),
+        }],
+    )
+    .await
+    .unwrap();
+
+    let page_id = record_id_to_string(&page.id);
+    let response = app(db, storage, true)
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(format!("/api/v1/loader-paginations/{page_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 200);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let detail: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(detail["pagination_key"], "root");
+    assert_eq!(detail["events"][0]["message"], "loaded page");
+    assert_eq!(detail["events"][0]["properties"]["items"], 1);
+}
+
+#[tokio::test]
+async fn extractor_run_detail_returns_session_events() {
+    let db = test_db().await;
+    let storage = test_storage();
+
+    let case = meada_db::cases::create_case(
+        &db,
+        CreateCaseInput {
+            name: "extractor-events".to_string(),
+            description: None,
+            metadata: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+
+    let source = meada_db::sources::create_source(
+        &db,
+        CreateSourceInput {
+            case_id: case.id.clone(),
+            name: "folder".to_string(),
+            config: SourceConfig::folder("/tmp"),
+            enabled: true,
+            schedule: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let evidence = meada_db::evidences::create_evidence(
+        &db,
+        CreateEvidenceInput {
+            case_id: case.id.clone(),
+            parent_evidence_id: None,
+            source_id: source.id.clone(),
+            source_key: "doc.pdf".to_string(),
+            hash: ContentHash::from_bytes(b"pdf"),
+            storage: None,
+            local_path: None,
+            mime_type: Some("application/pdf".to_string()),
+            size: 3,
+            properties: json!({}),
+            collected_at: chrono::Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let run = meada_db::extractor_runs::upsert_extractor_run(
+        &db,
+        UpsertExtractorRunInput {
+            case_id: case.id.clone(),
+            evidence_id: evidence.id.clone(),
+            extractor_kind: ExtractorKind::Metadata,
+        },
+    )
+    .await
+    .unwrap();
+
+    meada_db::session_events::record_session_events(
+        &db,
+        vec![SessionEventInput {
+            case_id: case.id.clone(),
+            loader_pagination_id: None,
+            extractor_run_id: Some(run.id.clone()),
+            level: SessionEventLevel::Warn,
+            message: "partial metadata".to_string(),
+            properties: json!({"field": "Author"}),
+            created_at: chrono::Utc::now(),
+        }],
+    )
+    .await
+    .unwrap();
+
+    let run_id = record_id_to_string(&run.id);
+    let response = app(db, storage, true)
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(format!("/api/v1/extractor-runs/{run_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 200);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let detail: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(detail["extractor_kind"], "metadata");
+    assert_eq!(detail["events"][0]["message"], "partial metadata");
+    assert_eq!(detail["events"][0]["properties"]["field"], "Author");
 }

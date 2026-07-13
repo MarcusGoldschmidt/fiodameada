@@ -8,6 +8,7 @@ mod items;
 mod load_page;
 mod record_error;
 mod run_extractor;
+mod session_events;
 mod start_run;
 
 #[cfg(test)]

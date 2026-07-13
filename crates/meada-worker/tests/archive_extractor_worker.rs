@@ -150,7 +150,7 @@ async fn archive_extractor_emits_derived_pdf_and_runs_metadata() {
             &meada.db,
             &case.id,
             &parent.id,
-            ExtractorKind::Archive.as_str(),
+            ExtractorKind::Primary.as_str(),
         )
         .await
         .unwrap()
@@ -162,18 +162,18 @@ async fn archive_extractor_emits_derived_pdf_and_runs_metadata() {
 
         assert!(
             time::Instant::now() < deadline,
-            "parent archive extractor run never completed"
+            "parent primary extractor run never completed"
         );
         time::sleep(Duration::from_millis(50)).await;
     };
-    assert_eq!(parent_run.extractor_kind, "archive");
+    assert_eq!(parent_run.extractor_kind, "primary");
 
     let child_run = loop {
         if let Some(run) = meada::db::extractor_runs::get_extractor_run_by_key(
             &meada.db,
             &case.id,
             &child.id,
-            ExtractorKind::Metadata.as_str(),
+            ExtractorKind::Primary.as_str(),
         )
         .await
         .unwrap()
@@ -185,10 +185,10 @@ async fn archive_extractor_emits_derived_pdf_and_runs_metadata() {
 
         assert!(
             time::Instant::now() < deadline,
-            "child metadata extractor run never completed"
+            "child primary extractor run never completed"
         );
         time::sleep(Duration::from_millis(50)).await;
     };
-    assert_eq!(child_run.extractor_kind, "metadata");
+    assert_eq!(child_run.extractor_kind, "primary");
     assert!(child_run.artifacts_count >= 1);
 }

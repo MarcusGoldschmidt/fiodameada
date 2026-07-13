@@ -8,6 +8,7 @@ use meada_storage::StorageService;
 pub struct WorkerConfig {
     pub inline_threshold: u64,
     pub default_max_attempts: i64,
+    pub session_events: meada_core::SessionEventsConfig,
 }
 
 impl Default for WorkerConfig {
@@ -15,6 +16,7 @@ impl Default for WorkerConfig {
         Self {
             inline_threshold: 10 << 20, // 10MB
             default_max_attempts: 3,
+            session_events: meada_core::SessionEventsConfig::default(),
         }
     }
 }

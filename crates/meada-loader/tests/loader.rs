@@ -220,3 +220,35 @@ fn display_reason_is_readable() {
     });
     assert_eq!(err.display_reason(), "skipped: already processed: doc-9");
 }
+
+#[test]
+fn mock_session_records_events_with_properties() {
+    use meada_core::{SessionEventLevel, SessionEventMode, SessionEventsConfig};
+    use meada_loader::LoaderSession;
+
+    let pagination = Pagination::new("mock:1", PaginationKind::None);
+    let mut session = MockSession::with_events_config(
+        pagination,
+        1024,
+        SessionEventsConfig {
+            mode: SessionEventMode::Store,
+            min_level: SessionEventLevel::Info,
+        },
+    );
+
+    session.event(
+        SessionEventLevel::Debug,
+        "ignored",
+        serde_json::json!({}),
+    );
+    session.event(
+        SessionEventLevel::Info,
+        "found files",
+        serde_json::json!({"count": 2}),
+    );
+
+    let result = session.into_result();
+    assert_eq!(result.events.len(), 1);
+    assert_eq!(result.events[0].message, "found files");
+    assert_eq!(result.events[0].properties["count"], 2);
+}

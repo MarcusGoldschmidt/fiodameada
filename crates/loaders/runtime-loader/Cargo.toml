@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+meada-core = { workspace = true }
 meada-loader = { workspace = true }
 meada-runtime = { workspace = true }
 serde_json = { workspace = true }

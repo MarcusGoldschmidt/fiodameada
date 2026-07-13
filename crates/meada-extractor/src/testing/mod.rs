@@ -1,10 +1,11 @@
 use bytes::Bytes;
 use chrono::Utc;
+use meada_core::{SessionEventCollector, SessionEventLevel, SessionEventsConfig};
 use tokio::io::AsyncReadExt;
 
 use crate::artifact::{Artifact, ArtifactContent, ArtifactSpec};
 use crate::derived_evidence::{
-    DerivedEvidence, DerivedEvidenceContent, DerivedEvidenceSpec,
+    DerivedEvidence, DerivedEvidenceContent, DerivedEvidenceSpec, derived_evidence_properties,
 };
 use crate::error::RetryableReason;
 use crate::evidence::EvidenceInput;
@@ -24,6 +25,7 @@ pub struct MockSession {
     artifacts: Vec<Artifact>,
     evidences: Vec<DerivedEvidence>,
     temp_files: Vec<(String, Bytes)>,
+    events: SessionEventCollector,
 }
 
 impl MockSession {
@@ -31,6 +33,20 @@ impl MockSession {
         current: Pagination,
         evidence: EvidenceInput,
         inline_threshold: u64,
+    ) -> Self {
+        Self::with_events_config(
+            current,
+            evidence,
+            inline_threshold,
+            SessionEventsConfig::default(),
+        )
+    }
+
+    pub fn with_events_config(
+        current: Pagination,
+        evidence: EvidenceInput,
+        inline_threshold: u64,
+        events_config: SessionEventsConfig,
     ) -> Self {
         Self {
             current,
@@ -40,6 +56,7 @@ impl MockSession {
             artifacts: Vec::new(),
             evidences: Vec::new(),
             temp_files: Vec::new(),
+            events: SessionEventCollector::new(events_config),
         }
     }
 
@@ -57,6 +74,10 @@ impl MockSession {
 
     pub fn evidences(&self) -> &[DerivedEvidence] {
         &self.evidences
+    }
+
+    pub fn events(&self) -> &[meada_core::SessionEvent] {
+        self.events.events()
     }
 
     fn store_temp(&mut self, file_name: &str, data: Bytes) -> String {
@@ -97,13 +118,14 @@ impl MockSession {
         content: DerivedEvidenceContent,
     ) -> DerivedEvidence {
         let source_key = self.derived_source_key(&spec.id);
+        let properties = derived_evidence_properties(&spec);
         let evidence = DerivedEvidence {
             id: spec.id,
             source_key,
             content_type: spec.content_type,
             size,
             content,
-            properties: spec.properties,
+            properties,
             collected_at: Utc::now(),
         };
         self.evidences.push(evidence.clone());
@@ -214,6 +236,16 @@ impl ExtractorSession for MockSession {
             pages: self.pages,
             artifacts: self.artifacts,
             evidences: self.evidences,
+            events: self.events.take_events(),
         }
+    }
+
+    fn event(
+        &mut self,
+        level: SessionEventLevel,
+        message: &str,
+        properties: serde_json::Value,
+    ) {
+        self.events.record(level, message, properties);
     }
 }

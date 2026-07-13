@@ -2,6 +2,7 @@ mod params;
 
 use std::path::Path;
 
+use meada_core::SessionEventsConfig;
 use meada_loader::{FsLoaderSession, LoaderError, Pagination, RetryableReason, SessionFinish};
 use meada_runtime::{LoaderParams, LoaderSessionBridge, RuntimeBuilder};
 
@@ -10,6 +11,7 @@ pub use params::load_runtime_params;
 pub async fn execute_runtime_loader(
     pagination: Pagination,
     inline_threshold: u64,
+    events_config: SessionEventsConfig,
     script: &Path,
     params: &serde_json::Value,
 ) -> Result<SessionFinish, LoaderError> {
@@ -17,7 +19,7 @@ pub async fn execute_runtime_loader(
     let params = params.clone();
 
     tokio::task::spawn_blocking(move || {
-        run_runtime_loader(pagination, inline_threshold, &script, &params)
+        run_runtime_loader(pagination, inline_threshold, events_config, &script, &params)
     })
     .await
     .map_err(|err| LoaderError::Other {
@@ -28,6 +30,7 @@ pub async fn execute_runtime_loader(
 fn run_runtime_loader(
     pagination: Pagination,
     inline_threshold: u64,
+    events_config: SessionEventsConfig,
     script: &Path,
     params: &serde_json::Value,
 ) -> Result<SessionFinish, LoaderError> {
@@ -40,11 +43,11 @@ fn run_runtime_loader(
         })?;
 
     runtime.block_on(async {
-        let session = FsLoaderSession::new(pagination, inline_threshold).map_err(|err| {
-            LoaderError::Other {
+        let session = FsLoaderSession::new(pagination, inline_threshold, events_config).map_err(
+            |err| LoaderError::Other {
                 message: err.to_string(),
-            }
-        })?;
+            },
+        )?;
 
         let bridge = LoaderSessionBridge::attach_fs(session);
         let bridge_for_state = bridge.clone();

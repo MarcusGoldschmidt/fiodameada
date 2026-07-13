@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use meada_core::{Pagination, PaginationKind};
+use meada_core::{Pagination, PaginationKind, SessionEventsConfig};
 use meada_loader::LoaderError;
 use runtime_loader::{execute_runtime_loader, load_runtime_params};
 use tempfile::TempDir;
@@ -105,7 +105,10 @@ export default {{
         },
     );
 
-    let root_finish = execute_runtime_loader(root, 1024, &loader_path, &params).await?;
+    let events_config = SessionEventsConfig::default();
+
+    let root_finish =
+        execute_runtime_loader(root, 1024, events_config, &loader_path, &params).await?;
     assert_eq!(root_finish.result.pages.len(), 1);
     assert_eq!(root_finish.result.pages[0].key, "PLP");
 
@@ -115,12 +118,14 @@ export default {{
             cursor: "123".to_string(),
         },
     );
-    let plp_finish = execute_runtime_loader(plp, 1024, &loader_path, &params).await?;
+    let plp_finish =
+        execute_runtime_loader(plp, 1024, events_config, &loader_path, &params).await?;
     assert_eq!(plp_finish.result.items.len(), 1);
     assert_eq!(plp_finish.result.pages.len(), 1);
 
     let plp_file = plp_finish.result.pages[0].clone();
-    let file_finish = execute_runtime_loader(plp_file, 1024, &loader_path, &params).await?;
+    let file_finish =
+        execute_runtime_loader(plp_file, 1024, events_config, &loader_path, &params).await?;
     assert_eq!(file_finish.result.items.len(), 1);
 
     Ok(())

@@ -229,14 +229,14 @@ async fn folder_loader_end_to_end() {
         &meada.db,
         &case.id,
         &pdf_evidence.id,
-        ExtractorKind::Metadata.as_str(),
+        ExtractorKind::Primary.as_str(),
     )
     .await
     .unwrap()
     .expect("extractor run for root.pdf");
 
     assert_eq!(extractor_run.status, ExtractorRunStatus::Completed);
-    assert_eq!(extractor_run.extractor_kind, "metadata");
+    assert_eq!(extractor_run.extractor_kind, "primary");
     assert!(extractor_run.artifacts_count >= 1);
     assert!(extractor_run.job_id.is_some());
     assert!(extractor_run.started_at.is_some());

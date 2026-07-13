@@ -3,7 +3,7 @@ use std::time::Duration;
 use meada::bus::SurrealBusConfig;
 use meada::core::{
     ContentHash, CreateCaseInput, CreateEvidenceInput, CreateSourceInput, DispatchEvidencePayload,
-    ExtractorKind, SourceConfig,
+    ExtractorKind, ExtractorRunStatus, SourceConfig,
 };
 use meada::{BusConfig, DbConfig, MeadaConfig, MessageBus, StorageConfig, WorkerConfig};
 use meada_worker::{record_id_to_string, DispatchEvidenceMessage};
@@ -113,6 +113,18 @@ async fn dispatch_skips_disabled_regex_extractor() {
 
     time::sleep(Duration::from_secs(2)).await;
 
+    let primary_run = meada::db::extractor_runs::get_extractor_run_by_key(
+        &meada.db,
+        &case.id,
+        &evidence.id,
+        ExtractorKind::Primary.as_str(),
+    )
+    .await
+    .unwrap()
+    .expect("primary extractor run");
+
+    assert_eq!(primary_run.status, ExtractorRunStatus::Completed);
+
     let regex_run = meada::db::extractor_runs::get_extractor_run_by_key(
         &meada.db,
         &case.id,
@@ -124,16 +136,11 @@ async fn dispatch_skips_disabled_regex_extractor() {
 
     assert!(regex_run.is_none());
 
-    let metadata_run = meada::db::extractor_runs::get_extractor_run_by_key(
-        &meada.db,
-        &case.id,
-        &evidence.id,
-        ExtractorKind::Metadata.as_str(),
-    )
-    .await
-    .unwrap();
-
-    assert!(metadata_run.is_some());
+    let artifacts =
+        meada::db::artifacts::list_artifacts_by_evidence(&meada.db, &evidence.id)
+            .await
+            .unwrap();
+    assert!(artifacts.iter().all(|artifact| artifact.artifact_group.as_str() != "EMAIL"));
 }
 
 #[tokio::test]
@@ -215,6 +222,18 @@ async fn dispatch_skips_disabled_metadata_extractor() {
         .unwrap();
 
     time::sleep(Duration::from_secs(2)).await;
+
+    let primary_run = meada::db::extractor_runs::get_extractor_run_by_key(
+        &meada.db,
+        &case.id,
+        &evidence.id,
+        ExtractorKind::Primary.as_str(),
+    )
+    .await
+    .unwrap()
+    .expect("primary extractor run");
+
+    assert_eq!(primary_run.status, ExtractorRunStatus::Skipped);
 
     let metadata_run = meada::db::extractor_runs::get_extractor_run_by_key(
         &meada.db,

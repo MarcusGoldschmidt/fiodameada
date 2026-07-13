@@ -35,6 +35,8 @@ Todos os campos são opcionais. Valores omitidos usam os defaults (extractors ha
 
 ```yaml
 extractors:
+  primary:
+    enabled: true
   metadata:
     enabled: true
   archive:
@@ -55,13 +57,25 @@ extractors:
         post_process: ./scripts/invoice.ts
 ```
 
-### `metadata`
+### `primary`
 
-Roda ExifTool sobre evidências compatíveis. É o fallback para quase todos os MIME types (ex.: `image/jpeg`).
+Extractor unificado enfileirado por `dispatch_evidence`. Faz **um** `read_bytes` por evidência e executa handlers internos conforme o MIME (metadata, pdf, archive, regex). Processamentos pesados futuros (ex.: OCR) continuarão como extractors separados no dispatch.
 
 | Campo | Default | Descrição |
 |-------|---------|-----------|
-| `enabled` | `true` | Quando `false`, nenhum job `run_extractor` de metadata é enfileirado |
+| `enabled` | `true` | Quando `false`, nenhum job `run_extractor { primary }` é enfileirado |
+
+Handlers internos respeitam as sub-configs abaixo (`metadata`, `pdf`, `archive`, `regex`).
+
+Evidências derivadas sintéticas podem pular handlers via `properties.primary_skip_handlers` (ex.: texto extraído de PDF pula metadata).
+
+### `metadata`
+
+Roda ExifTool como handler interno do primary (ou via extractor standalone em testes).
+
+| Campo | Default | Descrição |
+|-------|---------|-----------|
+| `enabled` | `true` | Habilita handler metadata dentro do primary |
 
 ### `archive`
 
@@ -69,7 +83,7 @@ Extrai entradas de ZIP, TAR, GZIP, 7z, RAR, etc., como evidências derivadas.
 
 | Campo | Default | Descrição |
 |-------|---------|-----------|
-| `enabled` | `true` | Habilita o extractor para MIMEs de arquivo compactado |
+| `enabled` | `true` | Habilita handler archive dentro do primary |
 | `max_entries` | `10000` | Máximo de entradas por invocação |
 | `max_entry_bytes` | `536870912` | Tamanho máximo descomprimido por entrada (bytes) |
 
@@ -79,11 +93,11 @@ Extrai texto e imagens embutidas de PDFs como evidências derivadas (`text/plain
 
 | Campo | Default | Descrição |
 |-------|---------|-----------|
-| `enabled` | `true` | Habilita o extractor para `application/pdf` |
+| `enabled` | `true` | Habilita handlers pdf dentro do primary |
 | `extract_text` | `true` | Emite evidência derivada `text` |
 | `extract_images` | `true` | Emite evidências derivadas `image/{index}` |
 
-Evidências derivadas de PDF reentram no pipeline (`dispatch_evidence` → regex/metadata, etc.).
+Evidências derivadas de PDF reentram no pipeline (`dispatch_evidence` → primary na filha; texto PDF pula metadata e roda regex).
 
 ### `regex`
 
@@ -91,7 +105,7 @@ Busca padrões em MIMEs legíveis (`text/*`, JSON, XML, etc.) e produz artefatos
 
 | Campo | Default | Descrição |
 |-------|---------|-----------|
-| `enabled` | `true` | Habilita o extractor para MIMEs legíveis |
+| `enabled` | `true` | Habilita handler regex dentro do primary para MIMEs legíveis |
 | `disabled_groups` | `[]` | IDs de grupos builtin ou custom a ignorar |
 | `custom_groups` | `[]` | Padrões adicionais |
 
@@ -113,16 +127,16 @@ Caminhos relativos em `post_process` são resolvidos em relação ao diretório 
 
 ## Roteamento MIME → extractors
 
-O mapeamento está em [`registry.rs`](../crates/meada-worker/src/registry.rs) (`extractors_for_mime`). A config só **filtra** extractors já elegíveis pelo MIME:
+O mapeamento está em [`registry.rs`](../crates/meada-worker/src/registry.rs) (`extractors_for_mime`). Quase todos os MIMEs enfileiram **`primary`**; a config filtra por `primary.enabled` e pelos handlers internos:
 
-| MIME | Extractors candidatos |
-|------|----------------------|
-| `application/pdf` | metadata, pdf |
-| Arquivos compactados (zip, tar, …) | archive |
+| MIME | Handlers do primary (se habilitados) |
+|------|--------------------------------------|
+| `application/pdf` | metadata, pdf (texto + imagens) |
+| Arquivos compactados (zip, tar, …) | metadata, archive |
 | Texto legível (`text/*`, json, xml, …) | metadata, regex |
 | Demais (ex.: `image/jpeg`) | metadata |
 
-Se todos os extractors candidatos estiverem desabilitados, nenhum job é enfileirado para aquela evidência.
+Se `primary.enabled` for `false`, nenhum job de extração é enfileirado para aquela evidência.
 
 ## Tipos Rust
 

@@ -400,4 +400,61 @@ mod tests {
             max_in_flight.load(Ordering::SeqCst)
         );
     }
+
+    #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+    struct OtherTestMessage {
+        case_id: String,
+        value: String,
+    }
+
+    impl Message for OtherTestMessage {
+        fn topic() -> &'static str {
+            "surreal.other"
+        }
+    }
+
+    #[tokio::test]
+    async fn cross_topic_claim_processes_multiple_registered_topics() {
+        let (db, bus, case_id) = test_bus(3, 1).await;
+        let test_processed = Arc::new(AtomicUsize::new(0));
+        let other_processed = Arc::new(AtomicUsize::new(0));
+
+        bus.register_consumer::<TestMessage, _>(FnConsumer::new({
+            let test_processed = test_processed.clone();
+            move |_packet: Packet<TestMessage>| {
+                test_processed.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }))
+        .await
+        .unwrap();
+
+        bus.register_consumer::<OtherTestMessage, _>(FnConsumer::new({
+            let other_processed = other_processed.clone();
+            move |_packet: Packet<OtherTestMessage>| {
+                other_processed.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }))
+        .await
+        .unwrap();
+
+        bus.publish(TestMessage {
+            case_id: case_id.clone(),
+            value: "from-test".to_string(),
+        })
+        .await
+        .unwrap();
+
+        bus.publish(OtherTestMessage {
+            case_id: case_id.clone(),
+            value: "from-other".to_string(),
+        })
+        .await
+        .unwrap();
+
+        wait_for_status(&db, JobStatus::Completed, 2).await;
+        assert_eq!(test_processed.load(Ordering::SeqCst), 1);
+        assert_eq!(other_processed.load(Ordering::SeqCst), 1);
+    }
 }

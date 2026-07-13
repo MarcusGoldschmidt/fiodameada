@@ -101,6 +101,10 @@ async fn extracts_text_from_minimal_pdf() {
         Some("text/plain; charset=utf-8")
     );
     assert_eq!(text_evidence.properties["extracted_text"], json!(true));
+    assert_eq!(
+        text_evidence.properties["primary_skip_handlers"],
+        json!(["metadata"])
+    );
 
     if let meada_extractor::DerivedEvidenceContent::Inline { data } = &text_evidence.content {
         let text = String::from_utf8_lossy(data);

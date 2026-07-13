@@ -157,7 +157,7 @@ async fn derived_evidence_triggers_dispatch_and_child_extraction() {
             &meada.db,
             &case.id,
             &child.id,
-            ExtractorKind::Metadata.as_str(),
+            ExtractorKind::Primary.as_str(),
         )
         .await
         .unwrap()
@@ -169,10 +169,10 @@ async fn derived_evidence_triggers_dispatch_and_child_extraction() {
 
         assert!(
             time::Instant::now() < deadline,
-            "child metadata extractor run never completed"
+            "child primary extractor run never completed"
         );
         time::sleep(Duration::from_millis(50)).await;
     };
-    assert_eq!(child_run.extractor_kind, "metadata");
+    assert_eq!(child_run.extractor_kind, "primary");
     assert!(child_run.artifacts_count >= 1);
 }

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ExtractorKind {
+    Primary,
     Metadata,
     Archive,
     Pdf,
@@ -15,6 +16,7 @@ pub enum ExtractorKind {
 impl ExtractorKind {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Primary => "primary",
             Self::Metadata => "metadata",
             Self::Archive => "archive",
             Self::Pdf => "pdf",

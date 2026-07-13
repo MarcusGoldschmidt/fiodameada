@@ -159,6 +159,125 @@ async fn claim_ignores_other_topics() {
 }
 
 #[tokio::test]
+async fn claim_for_topics_picks_oldest_globally() {
+    let db = test_db().await;
+    let case_id = create_test_case(&db).await;
+
+    let older = jobs::enqueue_job(
+        &db,
+        EnqueueJobInput {
+            case_id: case_id.clone(),
+            topic: "topic.a".to_string(),
+            kind: "topic.a".to_string(),
+            payload: serde_json::json!({ "order": 1 }),
+            max_attempts: 2,
+        },
+    )
+    .await
+    .unwrap();
+
+    tokio::time::sleep(Duration::from_millis(10)).await;
+
+    jobs::enqueue_job(
+        &db,
+        EnqueueJobInput {
+            case_id: case_id.clone(),
+            topic: "topic.b".to_string(),
+            kind: "topic.b".to_string(),
+            payload: serde_json::json!({ "order": 2 }),
+            max_attempts: 2,
+        },
+    )
+    .await
+    .unwrap();
+
+    let claimed = jobs::claim_next_job_for_topics(
+        &db,
+        &["topic.a", "topic.b"],
+        "worker-1",
+        Duration::from_secs(30),
+    )
+    .await
+    .unwrap()
+    .expect("should claim oldest job across topics");
+
+    assert_eq!(claimed.id, older.id);
+    assert_eq!(claimed.topic, "topic.a");
+}
+
+#[tokio::test]
+async fn claim_for_topics_respects_filter() {
+    let db = test_db().await;
+
+    jobs::enqueue_job(&db, input(&db, "topic.c").await).await.unwrap();
+
+    let claimed = jobs::claim_next_job_for_topics(
+        &db,
+        &["topic.a", "topic.b"],
+        "worker-1",
+        Duration::from_secs(30),
+    )
+    .await
+    .unwrap();
+
+    assert!(claimed.is_none());
+}
+
+#[tokio::test]
+async fn claim_for_topics_empty_returns_none() {
+    let db = test_db().await;
+
+    jobs::enqueue_job(&db, input(&db, "topic.a").await).await.unwrap();
+
+    let claimed = jobs::claim_next_job_for_topics(&db, &[], "worker-1", Duration::from_secs(30))
+        .await
+        .unwrap();
+
+    assert!(claimed.is_none());
+}
+
+#[tokio::test]
+async fn concurrent_claim_for_topics_no_double_handout() {
+    let db = test_db().await;
+    let case_id = create_test_case(&db).await;
+
+    jobs::enqueue_job(
+        &db,
+        EnqueueJobInput {
+            case_id: case_id.clone(),
+            topic: "topic.a".to_string(),
+            kind: "topic.a".to_string(),
+            payload: serde_json::json!({ "url": "https://example.com" }),
+            max_attempts: 2,
+        },
+    )
+    .await
+    .unwrap();
+
+    let (a, b) = tokio::join!(
+        jobs::claim_next_job_for_topics(
+            &db,
+            &["topic.a", "topic.b"],
+            "worker-a",
+            Duration::from_secs(30),
+        ),
+        jobs::claim_next_job_for_topics(
+            &db,
+            &["topic.a", "topic.b"],
+            "worker-b",
+            Duration::from_secs(30),
+        ),
+    );
+
+    let winners = [a, b]
+        .into_iter()
+        .filter_map(|result| result.ok().flatten())
+        .count();
+
+    assert!(winners <= 1, "job was claimed by more than one worker");
+}
+
+#[tokio::test]
 async fn failed_job_retries_then_dies() {
     let db = test_db().await;
     let case_id = create_test_case(&db).await;

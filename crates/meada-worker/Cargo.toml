@@ -17,6 +17,7 @@ metadata-extractor = { workspace = true }
 archive-extractor = { workspace = true }
 pdf-extractor = { workspace = true }
 regex-extractor = { workspace = true }
+primary-extractor = { workspace = true }
 
 anyhow = { workspace = true }
 async-trait = { workspace = true }

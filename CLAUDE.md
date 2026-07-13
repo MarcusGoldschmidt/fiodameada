@@ -31,10 +31,14 @@ crates/
 ├── loaders/
 │   └── folder-loader/  # Plugin filesystem
 └── extractors/
-    └── metadata-extractor/  # Plugin exiftool-rs
+    ├── primary-extractor/   # Extração unificada (1 read_bytes)
+    ├── metadata-extractor/
+    ├── pdf-extractor/
+    ├── archive-extractor/
+    └── regex-extractor/
 ```
 
-Crates planejados no README mas **não existentes**: `meada-server`, `meada-api`, `meada-ocr`, `meada-ai`, `meada-graph`.
+Crates planejados no README mas **não existentes ou parciais**: `meada-ocr`, `meada-ai`, `meada-graph`.
 
 ## Princípios inegociáveis
 
@@ -53,17 +57,10 @@ Grafo de jobs: [docs/jobs.md](docs/jobs.md)
 
 **Hoje (implementado):**
 ```
-publish → start_loader_run → load_pagination (recursivo) → persist_items (inline) → dispatch_evidence → run_extractor
+publish → start_loader_run → load_pagination (recursivo) → persist_items → dispatch_evidence → run_extractor { primary }
 ```
 
-Evidências derivadas de extractors (`session.add_evidence`) seguem o mesmo fluxo downstream com `parent_evidence_id` obrigatório.
-
-**Planejado:**
-```
-persist_items → dispatch_evidence → run_extractor(s) → extract_entities → extract_relations → update_graph
-```
-
-`dispatch_evidence` valida o tipo de arquivo e enfileira extractors compatíveis — não executa extração.
+O primary combina metadata, pdf, archive e regex em um job por evidência (1 `read_bytes`). Evidências derivadas reentram em `dispatch_evidence` → primary (com skip de handlers quando aplicável).
 
 ## Estado da implementação
 
@@ -72,17 +69,18 @@ persist_items → dispatch_evidence → run_extractor(s) → extract_entities �
 | Loader pipeline (`folder-loader`) | Implementado, teste E2E |
 | SurrealBus (fila no DB) | Implementado |
 | Iggy bus | Implementado |
-| `dispatch_evidence` | Implementado |
+| `dispatch_evidence` | Implementado — enfileira `primary` |
 | `run_extractor` workers | Implementado |
-| Extractor plugins (`metadata`) | Implementado, wired no worker |
+| Primary extractor + plugins (metadata, pdf, archive, regex) | Implementado, wired no worker |
 | Entidades / grafo / LLM | Modelos existem, workers ausentes |
 | CLI (`meada-cli`) | MVP: `meada run --folder` com TUI ratatui |
-| Server | Não existe |
+| Server / API | Implementados (`meada-server`, `meada-api`) |
 
 ## Como rodar testes
 
 ```bash
-cargo test -p meada-worker          # loader E2E
+cargo test -p primary-extractor     # primary + handlers
+cargo test -p meada-worker          # loader + primary E2E
 cargo test -p meada                 # facade + bus E2E
 cargo test -p folder-loader         # loader unitário
 cargo test -p metadata-extractor

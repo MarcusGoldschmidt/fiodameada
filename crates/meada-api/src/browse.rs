@@ -6,8 +6,10 @@ use surrealdb::types::RecordId;
 use tracing::Instrument;
 
 use crate::views::{
-    ArtifactView, CaseView, EvidenceDetailView, EvidenceView, EvidencesListResult, JobDetailView,
-    JobView, Paginated, SourceView, evidence_detail, job_detail, job_references_evidence,
+    ArtifactView, CaseView, EvidenceDetailView, EvidenceView, EvidencesListResult,
+    ExtractorRunDetailView, JobDetailView, JobView, LoaderPaginationDetailView, Paginated,
+    SourceView, evidence_detail, extractor_run_detail, job_detail, job_references_evidence,
+    loader_pagination_detail,
 };
 
 #[tracing::instrument(skip(db))]
@@ -212,6 +214,50 @@ pub async fn get_job_detail(db: &DB, id: &str) -> anyhow::Result<JobDetailView> 
         .context("failed to list job events")?;
 
     Ok(job_detail(&job, events))
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn get_loader_pagination_detail(
+    db: &DB,
+    id: &str,
+) -> anyhow::Result<LoaderPaginationDetailView> {
+    let span = tracing::info_span!("get_loader_pagination_detail", loader_pagination_id = %id);
+    async {
+        let pagination_id = parse_record_id(id)?;
+        let pagination = meada::db::loader_paginations::get_loader_pagination(db, &pagination_id)
+            .await
+            .context("failed to fetch loader pagination")?
+            .context("loader pagination not found")?;
+        let events =
+            meada::db::session_events::list_session_events_by_loader_pagination(db, &pagination_id)
+                .await
+                .context("failed to list session events")?;
+
+        Ok(loader_pagination_detail(&pagination, events))
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn get_extractor_run_detail(
+    db: &DB,
+    id: &str,
+) -> anyhow::Result<ExtractorRunDetailView> {
+    let span = tracing::info_span!("get_extractor_run_detail", extractor_run_id = %id);
+    async {
+        let extractor_run_id = parse_record_id(id)?;
+        let run = meada::db::extractor_runs::get_extractor_run(db, &extractor_run_id)
+            .await
+            .context("failed to fetch extractor run")?
+            .context("extractor run not found")?;
+        let events =
+            meada::db::session_events::list_session_events_by_extractor_run(db, &extractor_run_id)
+                .await
+                .context("failed to list session events")?;
+
+        Ok(extractor_run_detail(&run, events))
     }
     .instrument(span)
     .await

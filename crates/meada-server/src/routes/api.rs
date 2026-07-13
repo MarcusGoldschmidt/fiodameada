@@ -7,8 +7,9 @@ use axum::{
     routing::get,
 };
 use meada_api::{
-    case_status, content_disposition, get_artifact, get_case, get_evidence_detail, get_job_detail,
-    get_source, list_artifacts, list_cases, list_evidences, list_jobs, list_sources,
+    case_status, content_disposition, get_artifact, get_case, get_evidence_detail,
+    get_extractor_run_detail, get_job_detail, get_loader_pagination_detail, get_source,
+    list_artifacts, list_cases, list_evidences, list_jobs, list_sources,
     open_evidence_content, search_evidences,
 };
 use meada_worker::parse_record_id;
@@ -38,6 +39,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/artifacts/{id}", get(artifact_by_id))
         .route("/api/v1/jobs", get(jobs))
         .route("/api/v1/jobs/{id}", get(job_by_id))
+        .route("/api/v1/loader-paginations/{id}", get(loader_pagination_by_id))
+        .route("/api/v1/extractor-runs/{id}", get(extractor_run_by_id))
         .route("/api/v1/search", get(search))
 }
 
@@ -260,6 +263,38 @@ async fn job_by_id(
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let view = get_job_detail(&state.db, &id)
+        .await
+        .map_err(|err| {
+            if err.to_string().contains("not found") {
+                ApiError::not_found(err.to_string())
+            } else {
+                ApiError::internal(err)
+            }
+        })?;
+    Ok(Json(serde_json::to_value(view).unwrap()))
+}
+
+async fn loader_pagination_by_id(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let view = get_loader_pagination_detail(&state.db, &id)
+        .await
+        .map_err(|err| {
+            if err.to_string().contains("not found") {
+                ApiError::not_found(err.to_string())
+            } else {
+                ApiError::internal(err)
+            }
+        })?;
+    Ok(Json(serde_json::to_value(view).unwrap()))
+}
+
+async fn extractor_run_by_id(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let view = get_extractor_run_detail(&state.db, &id)
         .await
         .map_err(|err| {
             if err.to_string().contains("not found") {

@@ -23,6 +23,7 @@ Each `.surql` file defines one table. Rust models live in `meada-core/src/models
 | `Relation` | `relations.surql` | `relation` |
 | `Job` | `jobs.surql` | `job` |
 | `JobEvent` | `job_events.surql` | `job_event` |
+| `SessionEventRecord` | `session_events.surql` | `session_event` |
 
 Schemas are embedded via `surrealkit::embed_schema!()` and synced on connect.
 

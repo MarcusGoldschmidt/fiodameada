@@ -14,6 +14,23 @@ Um extractor recebe uma evidência (com blob ou path), e pode produzir:
 
 Trait base: [`meada-extractor/src/extractor.rs`](../crates/meada-extractor/src/extractor.rs).
 
+## Primary extractor
+
+O [`primary-extractor`](../crates/extractors/primary-extractor/) é o extractor enfileirado por padrão em `dispatch_evidence`. Ele lê o blob **uma vez** e executa handlers internos conforme o MIME:
+
+- `metadata` — ExifTool → artefato METADATA
+- `pdf` — texto e imagens → evidências derivadas
+- `archive` — entradas → evidências derivadas
+- `regex` — padrões em texto legível → artefatos
+
+Handlers pesados futuros (OCR, LLM) ficam fora do primary e serão enfileirados separadamente.
+
+### Skip de handlers em evidências derivadas
+
+Use `DerivedEvidenceSpec.skip_primary_handlers` ao criar filhas sintéticas. O runtime persiste em `properties.primary_skip_handlers`. Ex.: texto extraído de PDF define `["metadata"]` para rodar só regex na filha.
+
+IDs de handler: `metadata`, `archive`, `pdf_text`, `pdf_images`, `regex`.
+
 ## Passo a passo no código
 
 ### 1. Criar o crate

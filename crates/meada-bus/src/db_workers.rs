@@ -216,7 +216,7 @@ impl DbJobRuntime {
             let handlers = handlers.clone();
 
             handles.push(tokio::spawn(async move {
-                worker_loop(db, handlers, worker_id, poll_interval, lease, index).await;
+                worker_loop(db, handlers, worker_id, poll_interval, lease).await;
             }));
         }
     }
@@ -252,10 +252,7 @@ async fn worker_loop(
     worker_id: String,
     poll_interval: Duration,
     lease: Duration,
-    start_offset: usize,
 ) {
-    let mut offset = start_offset;
-
     loop {
         let topics: Vec<String> = {
             let guard = handlers.lock().await;
@@ -269,33 +266,23 @@ async fn worker_loop(
             continue;
         }
 
-        let mut claimed = false;
+        let topic_refs: Vec<&str> = topics.iter().map(String::as_str).collect();
 
-        for i in 0..topics.len() {
-            let topic = &topics[(offset + i) % topics.len()];
+        match meada_db::jobs::claim_next_job_for_topics(&db, &topic_refs, &worker_id, lease).await
+        {
+            Ok(Some(job)) => {
+                let handler = {
+                    let guard = handlers.lock().await;
+                    guard.get(&job.topic).cloned()
+                };
 
-            match meada_db::jobs::claim_next_job(&db, topic, &worker_id, lease).await {
-                Ok(Some(job)) => {
-                    let handler = {
-                        let guard = handlers.lock().await;
-                        guard.get(topic).cloned()
-                    };
-
-                    if let Some(handler) = handler {
-                        handler.process(&db, job).await;
-                    }
-
-                    offset = (offset + i + 1) % topics.len();
-                    claimed = true;
-                    break;
+                if let Some(handler) = handler {
+                    handler.process(&db, job).await;
                 }
-                Ok(None) => continue,
-                Err(_) => continue,
             }
-        }
-
-        if !claimed {
-            tokio::time::sleep(poll_interval).await;
+            Ok(None) | Err(_) => {
+                tokio::time::sleep(poll_interval).await;
+            }
         }
     }
 }

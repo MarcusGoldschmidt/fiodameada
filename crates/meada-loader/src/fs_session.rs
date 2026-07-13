@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use bytes::Bytes;
 use chrono::Utc;
+use meada_core::{SessionEventCollector, SessionEventLevel, SessionEventsConfig};
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
 
@@ -24,10 +25,15 @@ pub struct FsLoaderSession {
     pages: Vec<Pagination>,
     items: Vec<Item>,
     temp_counter: u64,
+    events: SessionEventCollector,
 }
 
 impl FsLoaderSession {
-    pub fn new(current: Pagination, inline_threshold: u64) -> anyhow::Result<Self> {
+    pub fn new(
+        current: Pagination,
+        inline_threshold: u64,
+        events_config: SessionEventsConfig,
+    ) -> anyhow::Result<Self> {
         let temp_dir = TempDir::new()?;
         let temp_root = temp_dir.path().to_path_buf();
 
@@ -39,6 +45,7 @@ impl FsLoaderSession {
             pages: Vec::new(),
             items: Vec::new(),
             temp_counter: 0,
+            events: SessionEventCollector::new(events_config),
         })
     }
 
@@ -68,6 +75,7 @@ impl FsLoaderSession {
             result: LoadResult {
                 pages: self.pages,
                 items: self.items,
+                events: self.events.take_events(),
             },
             _temp_dir: self._temp_dir,
         }
@@ -159,6 +167,16 @@ impl LoaderSession for FsLoaderSession {
         LoadResult {
             pages: self.pages,
             items: self.items,
+            events: self.events.take_events(),
         }
+    }
+
+    fn event(
+        &mut self,
+        level: SessionEventLevel,
+        message: &str,
+        properties: serde_json::Value,
+    ) {
+        self.events.record(level, message, properties);
     }
 }

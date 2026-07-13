@@ -2,6 +2,7 @@ use crate::error::RetryableReason;
 use crate::item::{Item, ItemSpec};
 use crate::pagination::{Pagination, PaginationKind};
 use crate::result::LoadResult;
+use meada_core::SessionEventLevel;
 
 /// Sessão de uma invocação de [`crate::Loader::load`].
 ///
@@ -58,4 +59,12 @@ pub trait LoaderSession: Send {
     fn into_result(self) -> LoadResult
     where
         Self: Sized;
+
+    /// Registra um evento de observabilidade da sessão.
+    fn event(
+        &mut self,
+        level: SessionEventLevel,
+        message: &str,
+        properties: serde_json::Value,
+    );
 }

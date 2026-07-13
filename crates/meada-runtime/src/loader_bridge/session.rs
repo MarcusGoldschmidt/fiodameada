@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
+use meada_core::{SessionEventCollector, SessionEventLevel, SessionEventsConfig};
 use meada_loader::{
     FsLoaderSession, Item, ItemContent, ItemSpec, LoaderSession, Pagination, PaginationKind,
 };
@@ -35,14 +36,20 @@ pub struct RecordingLoaderSession {
     current: Pagination,
     pages: Arc<Mutex<Vec<Pagination>>>,
     items: Arc<Mutex<Vec<(ItemSpec, Bytes)>>>,
+    events: SessionEventCollector,
 }
 
 impl RecordingLoaderSession {
     pub fn new(current: Pagination) -> Self {
+        Self::with_config(current, SessionEventsConfig::default())
+    }
+
+    pub fn with_config(current: Pagination, events_config: SessionEventsConfig) -> Self {
         Self {
             current,
             pages: Arc::new(Mutex::new(Vec::new())),
             items: Arc::new(Mutex::new(Vec::new())),
+            events: SessionEventCollector::new(events_config),
         }
     }
 
@@ -141,6 +148,15 @@ impl LoaderSession for RecordingLoaderSession {
 
     fn into_result(self) -> meada_loader::LoadResult {
         unimplemented!("use snapshot() instead")
+    }
+
+    fn event(
+        &mut self,
+        level: SessionEventLevel,
+        message: &str,
+        properties: serde_json::Value,
+    ) {
+        self.events.record(level, message, properties);
     }
 }
 
@@ -251,6 +267,16 @@ impl LoaderSessionBridge {
             .await
             .map_err(map_retryable_reason)?;
         Ok(())
+    }
+
+    pub async fn event(
+        &self,
+        level: SessionEventLevel,
+        message: String,
+        properties: serde_json::Value,
+    ) -> Result<(), RuntimeError> {
+        self.with_session(|session| session.event(level, &message, properties))
+            .await
     }
 }
 

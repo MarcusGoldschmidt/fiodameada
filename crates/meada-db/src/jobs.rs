@@ -67,11 +67,31 @@ pub async fn claim_next_job(
     worker_id: &str,
     lease: Duration,
 ) -> anyhow::Result<Option<Job>> {
+    claim_next_job_for_topics(db, &[topic], worker_id, lease).await
+}
+
+#[tracing::instrument(
+    name = "jobs.claim_next_job_for_topics",
+    skip(db, topics),
+    fields(worker_id = %worker_id, job.topics = ?topics)
+)]
+pub async fn claim_next_job_for_topics(
+    db: &DB,
+    topics: &[&str],
+    worker_id: &str,
+    lease: Duration,
+) -> anyhow::Result<Option<Job>> {
+    if topics.is_empty() {
+        return Ok(None);
+    }
+
+    let topic_list: Vec<String> = topics.iter().map(|topic| (*topic).to_string()).collect();
+
     let mut response = db
         .query(
             "UPDATE (
                 SELECT VALUE id FROM job
-                WHERE topic = $topic
+                WHERE topic IN $topics
                   AND status IN ['Queued', 'Retrying']
                   AND available_at <= time::now()
                 ORDER BY created_at ASC
@@ -87,12 +107,12 @@ pub async fn claim_next_job(
             RETURN AFTER",
         )
         .bind(object! {
-            topic: topic,
+            topics: topic_list,
             worker_id: worker_id,
             lease_ms: lease.as_millis() as i64,
         })
         .await
-        .context("failed to claim next job")?;
+        .context("failed to claim next job for topics")?;
 
     let claimed: Vec<Job> = response.take(0)?;
     let job = claimed.into_iter().next();

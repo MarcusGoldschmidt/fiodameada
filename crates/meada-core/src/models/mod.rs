@@ -14,6 +14,7 @@ mod mention;
 mod pagination;
 mod relation;
 mod review;
+mod session_event;
 mod source;
 mod source_config;
 
@@ -36,5 +37,6 @@ pub use mention::*;
 pub use pagination::*;
 pub use relation::*;
 pub use review::*;
+pub use session_event::*;
 pub use source::*;
 pub use source_config::*;

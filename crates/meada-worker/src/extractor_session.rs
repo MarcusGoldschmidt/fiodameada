@@ -2,10 +2,11 @@ use std::path::PathBuf;
 
 use bytes::Bytes;
 use chrono::Utc;
+use meada_core::{SessionEventCollector, SessionEventLevel, SessionEventsConfig};
 use meada_extractor::{
     Artifact, ArtifactContent, ArtifactSpec, DerivedEvidence, DerivedEvidenceContent,
     DerivedEvidenceSpec, EvidenceInput, ExtractResult, ExtractorSession, Pagination,
-    RetryableReason,
+    RetryableReason, derived_evidence_properties,
 };
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
@@ -20,6 +21,7 @@ pub struct FsExtractorSession {
     artifacts: Vec<Artifact>,
     evidences: Vec<DerivedEvidence>,
     temp_counter: u64,
+    events: SessionEventCollector,
 }
 
 impl FsExtractorSession {
@@ -27,6 +29,7 @@ impl FsExtractorSession {
         current: Pagination,
         evidence: EvidenceInput,
         inline_threshold: u64,
+        events_config: SessionEventsConfig,
     ) -> anyhow::Result<Self> {
         let temp_dir = TempDir::new()?;
         let temp_root = temp_dir.path().to_path_buf();
@@ -41,6 +44,7 @@ impl FsExtractorSession {
             artifacts: Vec::new(),
             evidences: Vec::new(),
             temp_counter: 0,
+            events: SessionEventCollector::new(events_config),
         })
     }
 
@@ -84,13 +88,14 @@ impl FsExtractorSession {
         content: DerivedEvidenceContent,
     ) -> DerivedEvidence {
         let source_key = self.derived_source_key(&spec.id);
+        let properties = derived_evidence_properties(&spec);
         let evidence = DerivedEvidence {
             id: spec.id,
             source_key,
             content_type: spec.content_type,
             size,
             content,
-            properties: spec.properties,
+            properties,
             collected_at: Utc::now(),
         };
         self.evidences.push(evidence.clone());
@@ -229,6 +234,16 @@ impl ExtractorSession for FsExtractorSession {
             pages: self.pages,
             artifacts: self.artifacts,
             evidences: self.evidences,
+            events: self.events.take_events(),
         }
+    }
+
+    fn event(
+        &mut self,
+        level: SessionEventLevel,
+        message: &str,
+        properties: serde_json::Value,
+    ) {
+        self.events.record(level, message, properties);
     }
 }

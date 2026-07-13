@@ -1,5 +1,6 @@
 use bytes::Bytes;
 use chrono::Utc;
+use meada_core::{SessionEventCollector, SessionEventLevel, SessionEventsConfig};
 use tokio::io::AsyncReadExt;
 
 use crate::error::RetryableReason;
@@ -18,16 +19,26 @@ pub struct MockSession {
     pages: Vec<Pagination>,
     items: Vec<Item>,
     temp_files: Vec<(String, Bytes)>,
+    events: SessionEventCollector,
 }
 
 impl MockSession {
     pub fn new(current: Pagination, inline_threshold: u64) -> Self {
+        Self::with_events_config(current, inline_threshold, SessionEventsConfig::default())
+    }
+
+    pub fn with_events_config(
+        current: Pagination,
+        inline_threshold: u64,
+        events_config: SessionEventsConfig,
+    ) -> Self {
         Self {
             current,
             inline_threshold,
             pages: Vec::new(),
             items: Vec::new(),
             temp_files: Vec::new(),
+            events: SessionEventCollector::new(events_config),
         }
     }
 
@@ -41,6 +52,10 @@ impl MockSession {
 
     pub fn pages(&self) -> &[Pagination] {
         &self.pages
+    }
+
+    pub fn events(&self) -> &[meada_core::SessionEvent] {
+        self.events.events()
     }
 
     fn store_temp(&mut self, file_name: &str, data: Bytes) -> String {
@@ -131,6 +146,16 @@ impl LoaderSession for MockSession {
         LoadResult {
             pages: self.pages,
             items: self.items,
+            events: self.events.take_events(),
         }
+    }
+
+    fn event(
+        &mut self,
+        level: SessionEventLevel,
+        message: &str,
+        properties: serde_json::Value,
+    ) {
+        self.events.record(level, message, properties);
     }
 }

@@ -17,6 +17,7 @@ pub mod jobs;
 pub mod loader_paginations;
 pub mod loader_runs;
 pub mod search;
+pub mod session_events;
 pub mod sources;
 
 pub use config::DbConfig;

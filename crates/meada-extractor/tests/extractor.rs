@@ -129,6 +129,7 @@ async fn add_evidence_prefixes_source_key_and_supports_inline_and_temp() {
                 id: "attachment.txt".to_string(),
                 content_type: Some("text/plain".to_string()),
                 properties: serde_json::json!({}),
+                skip_primary_handlers: Vec::new(),
             },
             bytes::Bytes::from_static(b"small"),
         )
@@ -144,6 +145,7 @@ async fn add_evidence_prefixes_source_key_and_supports_inline_and_temp() {
                 id: "large.bin".to_string(),
                 content_type: Some("application/octet-stream".to_string()),
                 properties: serde_json::json!({}),
+                skip_primary_handlers: Vec::new(),
             },
             bytes::Bytes::from(vec![0u8; 32]),
         )

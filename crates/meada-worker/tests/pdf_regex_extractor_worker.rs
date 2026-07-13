@@ -107,17 +107,17 @@ async fn regex_extractor_runs_on_text_plain_evidence() {
 
     time::sleep(Duration::from_secs(3)).await;
 
-    let regex_run = meada::db::extractor_runs::get_extractor_run_by_key(
+    let primary_run = meada::db::extractor_runs::get_extractor_run_by_key(
         &meada.db,
         &case.id,
         &evidence.id,
-        ExtractorKind::Regex.as_str(),
+        ExtractorKind::Primary.as_str(),
     )
     .await
     .unwrap()
-    .expect("regex extractor run");
+    .expect("primary extractor run");
 
-    assert_eq!(regex_run.status, ExtractorRunStatus::Completed);
+    assert_eq!(primary_run.status, ExtractorRunStatus::Completed);
 
     let artifacts =
         meada::db::artifacts::list_artifacts_by_evidence(&meada.db, &evidence.id)
@@ -236,12 +236,32 @@ async fn pdf_extractor_emits_text_child_and_regex_runs() {
         &meada.db,
         &case.id,
         &evidence.id,
-        ExtractorKind::Pdf.as_str(),
+        ExtractorKind::Primary.as_str(),
     )
     .await
     .unwrap()
-    .expect("pdf extractor run");
+    .expect("primary extractor run on pdf");
     assert_eq!(pdf_run.status, ExtractorRunStatus::Completed);
+
+    let metadata_run = meada::db::extractor_runs::get_extractor_run_by_key(
+        &meada.db,
+        &case.id,
+        &evidence.id,
+        ExtractorKind::Metadata.as_str(),
+    )
+    .await
+    .unwrap();
+    assert!(metadata_run.is_none());
+
+    let legacy_pdf_run = meada::db::extractor_runs::get_extractor_run_by_key(
+        &meada.db,
+        &case.id,
+        &evidence.id,
+        ExtractorKind::Pdf.as_str(),
+    )
+    .await
+    .unwrap();
+    assert!(legacy_pdf_run.is_none());
 
     let children = meada::db::evidences::list_evidences_by_parent(&meada.db, &evidence.id)
         .await
@@ -251,13 +271,13 @@ async fn pdf_extractor_emits_text_child_and_regex_runs() {
         .find(|child| child.source_key.ends_with("::text"))
         .expect("text child evidence");
 
-    let regex_run = meada::db::extractor_runs::get_extractor_run_by_key(
+    let text_primary_run = meada::db::extractor_runs::get_extractor_run_by_key(
         &meada.db,
         &case.id,
         &text_child.id,
-        ExtractorKind::Regex.as_str(),
+        ExtractorKind::Primary.as_str(),
     )
     .await
     .unwrap();
-    assert!(regex_run.is_some());
+    assert!(text_primary_run.is_some());
 }
