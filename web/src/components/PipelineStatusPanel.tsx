@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import type { CaseStatusView } from "../api/types";
 import type { JobView } from "../api/types";
 import { StatusBadge } from "./StatusBadge";
@@ -10,9 +11,11 @@ import { TimingBarChart } from "./pipeline/TimingBarChart";
 export function PipelineStatusPanel({
   status,
   activeJobs,
+  caseId,
 }: {
   status: CaseStatusView;
   activeJobs: JobView[];
+  caseId: string;
 }) {
   return (
     <div className="space-y-6">
@@ -41,9 +44,17 @@ export function PipelineStatusPanel({
       </section>
 
       <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
-        <h3 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
-          Active jobs
-        </h3>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h3 className="text-sm font-medium uppercase tracking-wide text-slate-500">
+            Active jobs
+          </h3>
+          <Link
+            to={`/cases/${encodeURIComponent(caseId)}/jobs?status=Running`}
+            className="text-xs text-cyan-300 hover:underline"
+          >
+            View all →
+          </Link>
+        </div>
         <ActiveJobsTable jobs={activeJobs} />
       </section>
 

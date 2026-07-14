@@ -1,0 +1,21 @@
+[package]
+name = "meada-ai"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+meada-core = { workspace = true }
+meada-db = { workspace = true }
+async-trait = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+regex = { workspace = true }
+sha2 = "0.10"
+reqwest = { workspace = true }
+surrealdb = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+chrono = { workspace = true }
+wiremock = "0.6.5"

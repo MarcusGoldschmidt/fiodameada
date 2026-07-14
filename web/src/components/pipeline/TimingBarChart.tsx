@@ -1,5 +1,5 @@
 import type { KindTimingStats } from "../../api/types";
-import { formatAvgMs, formatThroughput } from "./format";
+import { formatAvgMs, formatThroughput, topicLabel } from "./format";
 
 function TimingSection({
   label,
@@ -20,7 +20,7 @@ function TimingSection({
       <div className="space-y-2">
         {timings.map((entry) => (
           <div key={entry.kind} className="grid grid-cols-[8rem_1fr_auto] items-center gap-3">
-            <span className="truncate text-sm text-slate-300">{entry.kind}</span>
+            <span className="truncate text-sm text-slate-300">{topicLabel(entry.kind)}</span>
             <div className="h-2 overflow-hidden rounded-full bg-slate-800">
               <div
                 className="h-full rounded-full bg-violet-500/80"

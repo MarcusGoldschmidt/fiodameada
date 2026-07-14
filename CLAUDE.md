@@ -28,6 +28,9 @@ crates/
 ├── meada-worker/       # Job consumers
 ├── meada-cli/          # CLI — `meada run` com TUI (MVP)
 ├── meada-runtime/      # Runtime Deno/JS
+├── meada-ai/           # Chunking, embeddings, extraction, RAG retrieve/ask
+├── meada-graph/        # GraphRAG — resolução, traversal, comunidades, graph retrieve
+├── meada-mcp/          # MCP server (tools delegando para meada-api)
 ├── loaders/
 │   └── folder-loader/  # Plugin filesystem
 └── extractors/
@@ -42,7 +45,7 @@ crates/
     └── office-extractor/
 ```
 
-Crates planejados no README mas **não existentes ou parciais**: `meada-ai`, `meada-graph`.
+Crates planejados no README mas **não existentes ou parciais**: nenhum crate crítico pendente para GraphRAG MVP.
 
 ## Princípios inegociáveis
 
@@ -61,7 +64,7 @@ Grafo de jobs: [docs/jobs.md](docs/jobs.md)
 
 **Hoje (implementado):**
 ```
-publish → start_loader_run → load_pagination (recursivo) → persist_items → dispatch_evidence → run_extractor { primary, ocr, html, spreadsheet, office, … }
+publish → … → index_embeddings → extract_entities → extract_relations → update_graph
 ```
 
 O primary combina metadata, pdf, archive e regex em um job por evidência (1 `read_bytes`). OCR, HTML, planilhas e Office rodam como jobs separados. Evidências derivadas reentram em `dispatch_evidence` → primary (com skip de handlers quando aplicável).
@@ -73,16 +76,19 @@ O primary combina metadata, pdf, archive e regex em um job por evidência (1 `re
 | Loader pipeline (`folder-loader`) | Implementado, teste E2E |
 | SurrealBus (fila no DB) | Implementado |
 | Iggy bus | Implementado |
-| `dispatch_evidence` | Implementado — enfileira `primary`, `ocr`, `html`, `spreadsheet`, `office` conforme MIME |
+| `dispatch_evidence` | Implementado |
 | `run_extractor` workers | Implementado |
+| RAG (`index_embeddings`, chunks, `/retrieve`, `/ask`) | Implementado |
+| GraphRAG (`extract_entities`, `extract_relations`, `update_graph`, API grafo) | Implementado (mock/ollama) |
 | Primary extractor + plugins (metadata, pdf, archive, regex) | Implementado, wired no worker |
 | OCR extractor (`ocr-extractor`, Tesseract) | Implementado — `image/*` → derivada text/plain → regex |
 | HTML extractor (`html-extractor`) | Implementado — `text/html` → derivada + artefato |
 | Spreadsheet extractor (`spreadsheet-extractor`) | Implementado — `xlsx`/`ods`/`csv` → derivada + artefato |
 | Office extractor (`office-extractor`) | Implementado — `docx`/`odt` → derivada + artefato |
-| Entidades / grafo / LLM | Modelos existem, workers ausentes |
+| Entidades / grafo / LLM | GraphRAG implementado (extraction mock/ollama, API grafo) |
 | CLI (`meada-cli`) | MVP: `meada run --folder` com TUI ratatui |
 | Server / API | Implementados (`meada-server`, `meada-api`) |
+| MCP server (`/mcp`) | Implementado (`meada-mcp`, Streamable HTTP) |
 
 ## Como rodar testes
 
@@ -91,6 +97,11 @@ cargo test -p primary-extractor     # primary + handlers
 cargo test -p ocr-extractor         # OCR unitário
 cargo test -p spreadsheet-extractor  # planilhas unitário
 cargo test -p office-extractor      # Office unitário
+cargo test -p meada-ai              # chunking + extraction
+cargo test -p meada-worker --test graph_worker  # GraphRAG E2E
+cargo test -p meada-mcp --lib       # MCP tools
+cargo test -p meada-server --test mcp  # MCP HTTP smoke test
+cargo test -p meada-worker --test index_embeddings_worker
 cargo test -p meada-worker          # loader + primary + OCR/HTML/planilhas/Office E2E
 cargo test -p meada                 # facade + bus E2E
 cargo test -p folder-loader         # loader unitário
@@ -124,3 +135,4 @@ cargo run -p meada-cli -- run --folder /path/to/data   # pipeline + TUI
 - Payloads de jobs: [crates/meada-core/src/models/job_payloads/mod.rs](crates/meada-core/src/models/job_payloads/mod.rs)
 - Teste E2E loader: [crates/meada-worker/tests/load_worker.rs](crates/meada-worker/tests/load_worker.rs)
 - Visão do projeto: [README.md](README.md)
+- MCP server: [docs/mcp.md](docs/mcp.md)

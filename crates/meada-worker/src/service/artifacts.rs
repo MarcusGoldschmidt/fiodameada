@@ -4,6 +4,8 @@ use meada_extractor::{Artifact, ArtifactContent};
 use surrealdb::types::RecordId;
 
 use crate::context::WorkerContext;
+use crate::service::index_embeddings::{enqueue_index_embeddings, is_indexable_artifact};
+use crate::service::rag_config::get_rag_config;
 
 #[tracing::instrument(skip(ctx, artifacts_list), fields(artifacts_count = artifacts_list.len()))]
 pub async fn persist_artifacts(
@@ -15,6 +17,8 @@ pub async fn persist_artifacts(
     if artifacts_list.is_empty() {
         return Ok(());
     }
+
+    let rag_config = get_rag_config(ctx, case_id).await.ok();
 
     let existing = artifacts::list_artifacts_by_evidence(&ctx.db, evidence_id)
         .await
@@ -29,7 +33,7 @@ pub async fn persist_artifacts(
 
         match &artifact.content {
             ArtifactContent::Json => {
-                artifacts::create_artifact(
+                let created = artifacts::create_artifact(
                     &ctx.db,
                     CreateArtifactInput {
                         case_id: case_id.clone(),
@@ -41,6 +45,13 @@ pub async fn persist_artifacts(
                 )
                 .await
                 .map_err(RuntimeError::from)?;
+
+                if rag_config.as_ref().is_some_and(|cfg| cfg.enabled) {
+                    if is_indexable_artifact(&artifact.value) {
+                        enqueue_index_embeddings(ctx, case_id, evidence_id, Some(&created.id))
+                            .await?;
+                    }
+                }
             }
             ArtifactContent::Inline { .. } | ArtifactContent::StoredTemp { .. } => {
                 return Err(RuntimeError::Fatal(FatalReason::UnsupportedFormat {

@@ -9,9 +9,31 @@ import { StatusBadge } from "../components/StatusBadge";
 import { evidenceLabel } from "../utils/breadcrumb";
 import { formatBytes } from "../utils/format";
 
-type Tab = "summary" | "artifacts" | "extractors" | "children" | "jobs";
+type Tab =
+  | "summary"
+  | "artifacts"
+  | "extractors"
+  | "children"
+  | "jobs"
+  | "chunks"
+  | "mentions"
+  | "relations";
 
-const tabs: Tab[] = ["summary", "artifacts", "extractors", "children", "jobs"];
+const tabs: Tab[] = [
+  "summary",
+  "artifacts",
+  "extractors",
+  "children",
+  "jobs",
+  "chunks",
+  "mentions",
+  "relations",
+];
+
+function truncateText(text: string, max = 200): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, max)}…`;
+}
 
 export function EvidenceDetailPage() {
   const { evidenceId } = useParams();
@@ -91,6 +113,9 @@ export function EvidenceDetailPage() {
     extractors: detail.extractor_runs.length,
     children: detail.children.length,
     jobs: detail.jobs.length,
+    chunks: detail.chunks.length,
+    mentions: detail.mentions.length,
+    relations: detail.relations.length,
   };
 
   return (
@@ -209,12 +234,123 @@ export function EvidenceDetailPage() {
 
       {tab === "jobs" && (
         <div className="space-y-2">
+          {detail.jobs.length === 0 && (
+            <p className="text-sm text-slate-400">No jobs.</p>
+          )}
           {detail.jobs.map((job) => (
-            <div key={job.id} className="rounded-lg border border-slate-800 bg-slate-900/50 px-4 py-3">
+            <Link
+              key={job.id}
+              to={`/jobs/${encodeURIComponent(job.id)}`}
+              className="block rounded-lg border border-slate-800 bg-slate-900/50 px-4 py-3 hover:border-cyan-500/40"
+            >
               <div className="flex items-center gap-2">
                 <span className="font-mono text-sm">{job.topic}</span>
                 <StatusBadge value={String(job.status)} />
               </div>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {tab === "chunks" && (
+        <div className="space-y-2">
+          {detail.chunks.length === 0 && (
+            <p className="text-sm text-slate-400">No chunks.</p>
+          )}
+          {detail.chunks.map((chunk) => (
+            <div
+              key={chunk.id}
+              className="rounded-lg border border-slate-800 bg-slate-900/50 px-4 py-3"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-mono text-cyan-300">#{chunk.chunk_index}</span>
+                <span className="text-slate-500">{chunk.source_kind}</span>
+                <span className="text-xs text-slate-500">
+                  span {chunk.span_start}–{chunk.span_end}
+                </span>
+                {chunk.has_embedding && (
+                  <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-300">
+                    embedded
+                  </span>
+                )}
+                {chunk.artifact_id && (
+                  <Link
+                    to={`/artifacts/${encodeURIComponent(chunk.artifact_id)}`}
+                    className="font-mono text-xs text-cyan-300 hover:underline"
+                  >
+                    {chunk.artifact_id}
+                  </Link>
+                )}
+              </div>
+              <p className="mt-2 text-sm text-slate-300">{truncateText(chunk.text)}</p>
+              {chunk.embedding_model && (
+                <p className="mt-1 text-xs text-slate-500">{chunk.embedding_model}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "mentions" && (
+        <div className="space-y-2">
+          {detail.mentions.length === 0 && (
+            <p className="text-sm text-slate-400">No mentions.</p>
+          )}
+          {detail.mentions.map((mention) => (
+            <div
+              key={mention.id}
+              className="rounded-lg border border-slate-800 bg-slate-900/50 px-4 py-3"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-cyan-300">{mention.entity_display_name}</span>
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
+                  {mention.entity_type}
+                </span>
+                <span className="text-xs text-slate-500">
+                  confidence {mention.confidence.toFixed(2)}
+                </span>
+              </div>
+              <p className="mt-2 text-sm text-slate-300">&ldquo;{mention.span_text}&rdquo;</p>
+              <div className="mt-1 flex flex-wrap gap-3 text-xs text-slate-500">
+                <span className="font-mono">{mention.entity_id}</span>
+                <span>{mention.extractor}</span>
+                {mention.artifact_id && (
+                  <Link
+                    to={`/artifacts/${encodeURIComponent(mention.artifact_id)}`}
+                    className="font-mono text-cyan-300 hover:underline"
+                  >
+                    {mention.artifact_id}
+                  </Link>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === "relations" && (
+        <div className="space-y-2">
+          {detail.relations.length === 0 && (
+            <p className="text-sm text-slate-400">No relations.</p>
+          )}
+          {detail.relations.map((relation) => (
+            <div
+              key={relation.id}
+              className="rounded-lg border border-slate-800 bg-slate-900/50 px-4 py-3"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium">{relation.kind}</span>
+                <StatusBadge value={relation.review_status} />
+                <span className="text-xs text-slate-500">
+                  confidence {relation.confidence.toFixed(2)}
+                </span>
+              </div>
+              <div className="mt-2 font-mono text-xs text-slate-400">
+                {relation.from_id} → {relation.to_id}
+              </div>
+              {relation.justification && (
+                <p className="mt-2 text-sm text-slate-300">{relation.justification}</p>
+              )}
             </div>
           ))}
         </div>

@@ -157,10 +157,11 @@ flowchart TD
 | Job | Ativado por | Ativa |
 |-----|-------------|-------|
 | `dispatch_evidence` | `persist_items` (1× por evidence) ou `fetch_evidence` | 0–N× `run_extractor` |
-| `run_extractor` | `dispatch_evidence` | `persist_artifacts`; evidências derivadas → `dispatch_evidence` (recursivo) |
+| `run_extractor` | `dispatch_evidence` | `persist_artifacts`; evidências derivadas → `dispatch_evidence`; artefatos indexáveis → `index_embeddings` + `extract_entities` |
+| `index_embeddings` | `persist_items` (text/plain), `persist_derived_evidences`, `persist_artifacts` | chunks no DB (+ embeddings) |
 | `fetch_evidence` | loader HTTP/API | `dispatch_evidence` |
-| `extract_entities` | `run_extractor` (artefato de texto) | `extract_relations` |
-| `extract_relations` | `extract_entities` ou LLM | `update_graph` |
+| `extract_entities` | `persist_artifacts` (artefato indexável) | `extract_relations` |
+| `extract_relations` | `extract_entities` | relação sugerida no DB |
 | `update_graph` | `extract_relations` | — (atualiza grafo no DB) |
 
 ### Evolução dos payloads existentes

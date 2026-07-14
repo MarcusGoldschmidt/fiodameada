@@ -4,10 +4,11 @@ use axum::body::Body;
 use http_body_util::BodyExt;
 use meada::DB;
 use meada_core::{
-    ContentHash, CreateCaseInput, CreateEvidenceInput, CreateSourceInput, EnqueueJobInput,
-    ExtractorKind, Pagination, PaginationKind, SessionEventInput, SessionEventLevel,
-    SourceConfig, StartLoaderRunInput, StorageRef, UpsertExtractorRunInput,
-    UpsertLoaderPaginationInput,
+    ChunkSourceKind, ContentHash, CreateCaseInput, CreateChunkInput, CreateEvidenceInput,
+    CreateMentionInput, CreatePersonInput, CreateRelationInput, CreateSourceInput,
+    EnqueueJobInput, ExtractorKind, Pagination, PaginationKind, RelationKind, ReviewStatus,
+    SessionEventInput, SessionEventLevel, SourceConfig, StartLoaderRunInput, StorageRef,
+    TextSpan, UpsertChunksInput, UpsertExtractorRunInput, UpsertLoaderPaginationInput,
 };
 use meada_db::{DbConfig, connect};
 use meada_server::app;
@@ -202,6 +203,166 @@ async fn api_cases_and_status() {
         .unwrap();
 
     assert_eq!(response.status(), 200);
+}
+
+async fn seed_evidence_with_graph_data(db: &DB) -> String {
+    let case = meada_db::cases::create_case(
+        db,
+        CreateCaseInput {
+            name: "graph-detail".to_string(),
+            description: None,
+            metadata: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+
+    let source = meada_db::sources::create_source(
+        db,
+        CreateSourceInput {
+            case_id: case.id.clone(),
+            name: "folder".to_string(),
+            config: SourceConfig::folder("/tmp"),
+            enabled: true,
+            schedule: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let evidence = meada_db::evidences::create_evidence(
+        db,
+        CreateEvidenceInput {
+            case_id: case.id.clone(),
+            parent_evidence_id: None,
+            source_id: source.id,
+            source_key: "report.txt".to_string(),
+            hash: ContentHash::from_bytes(b"report body"),
+            storage: None,
+            local_path: Some("/tmp/report.txt".to_string()),
+            mime_type: Some("text/plain".to_string()),
+            size: 12,
+            properties: json!({}),
+            collected_at: chrono::Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    meada_db::chunks::upsert_chunks(
+        db,
+        UpsertChunksInput {
+            case_id: case.id.clone(),
+            evidence_id: evidence.id.clone(),
+            artifact_id: None,
+            chunks: vec![CreateChunkInput {
+                case_id: case.id.clone(),
+                evidence_id: evidence.id.clone(),
+                artifact_id: None,
+                chunk_index: 0,
+                text: "Alice signed the contract.".to_string(),
+                span_start: 0,
+                span_end: 26,
+                source_kind: ChunkSourceKind::EvidenceBody,
+                content_hash: "abc123".to_string(),
+                embedding: Some(vec![0.0; 768]),
+                embedding_model: Some("mock-embed".to_string()),
+            }],
+        },
+    )
+    .await
+    .unwrap();
+
+    let person = meada_db::entities::create_person(
+        db,
+        CreatePersonInput {
+            case_id: case.id.clone(),
+            name: "Alice".to_string(),
+            aliases: vec![],
+            identifiers: json!({}),
+            metadata: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+
+    let mention = meada_db::entities::create_mention(
+        db,
+        CreateMentionInput {
+            case_id: case.id.clone(),
+            entity_id: person.id.clone(),
+            evidence_id: Some(evidence.id.clone()),
+            artifact_id: None,
+            span: TextSpan {
+                start: 0,
+                end: 5,
+                text: "Alice".to_string(),
+            },
+            confidence: 0.95,
+            extractor: "mock".to_string(),
+        },
+    )
+    .await
+    .unwrap();
+
+    meada_db::entities::create_relation(
+        db,
+        CreateRelationInput {
+            case_id: case.id,
+            kind: RelationKind::Mentions,
+            from_id: person.id,
+            to_id: evidence.id.clone(),
+            evidence_ids: vec![evidence.id.clone()],
+            mention_ids: vec![mention.id],
+            confidence: 0.9,
+            review_status: ReviewStatus::Pending,
+            justification: Some("Alice appears in report.".to_string()),
+            metadata: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+
+    record_id_to_string(&evidence.id)
+}
+
+#[tokio::test]
+async fn api_evidence_detail_includes_chunks_mentions_relations() {
+    let db = test_db().await;
+    let storage = test_storage();
+    let evidence_id = seed_evidence_with_graph_data(&db).await;
+    let router = app(db, storage, true);
+
+    let response = router
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(format!("/api/v1/evidences/{evidence_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 200);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let detail: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    assert_eq!(detail["chunks"].as_array().unwrap().len(), 1);
+    assert_eq!(detail["chunks"][0]["chunk_index"], 0);
+    assert_eq!(detail["chunks"][0]["text"], "Alice signed the contract.");
+    assert_eq!(detail["chunks"][0]["has_embedding"], true);
+
+    assert_eq!(detail["mentions"].as_array().unwrap().len(), 1);
+    assert_eq!(detail["mentions"][0]["entity_display_name"], "Alice");
+    assert_eq!(detail["mentions"][0]["span_text"], "Alice");
+
+    assert_eq!(detail["relations"].as_array().unwrap().len(), 1);
+    assert_eq!(detail["relations"][0]["kind"], "Mentions");
+    assert_eq!(
+        detail["relations"][0]["justification"],
+        "Alice appears in report."
+    );
 }
 
 #[tokio::test]

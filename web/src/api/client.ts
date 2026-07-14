@@ -2,11 +2,18 @@ import type {
   ArtifactView,
   CaseStatusView,
   CaseView,
+  ChatMessageView,
+  ChatSendRequest,
+  ChatSendResponse,
+  EntityDetailView,
+  EntityView,
   EvidenceDetailView,
   EvidenceSearchHitView,
   EvidenceView,
+  JobDetailView,
   JobView,
   PaginatedResponse,
+  RelationView,
   SourceView,
 } from "./types";
 
@@ -53,6 +60,42 @@ async function request<T>(path: string): Promise<T> {
     try {
       const body = (await response.json()) as { error?: string };
       if (body.error) message = body.error;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(response.status, message);
+  }
+  return (await response.json()) as T;
+}
+
+async function requestPost<T>(path: string, body: unknown): Promise<T> {
+  const base = await apiBase();
+  const response = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let message = response.statusText;
+    try {
+      const payload = (await response.json()) as { error?: string };
+      if (payload.error) message = payload.error;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(response.status, message);
+  }
+  return (await response.json()) as T;
+}
+
+async function requestDelete<T>(path: string): Promise<T> {
+  const base = await apiBase();
+  const response = await fetch(`${base}${path}`, { method: "DELETE" });
+  if (!response.ok) {
+    let message = response.statusText;
+    try {
+      const payload = (await response.json()) as { error?: string };
+      if (payload.error) message = payload.error;
     } catch {
       // ignore
     }
@@ -133,6 +176,8 @@ export const api = {
     if (filters?.topic) params.set("topic", filters.topic);
     return request<JobView[]>(`/api/v1/jobs?${params.toString()}`);
   },
+  getJob: (id: string) =>
+    request<JobDetailView>(`/api/v1/jobs/${encodeURIComponent(id)}`),
   searchEvidences: (
     caseId: string,
     q: string,
@@ -148,6 +193,45 @@ export const api = {
       `/api/v1/search?${params.toString()}`,
     );
   },
+  listEntities: (caseId: string, entityType?: string) => {
+    const params = new URLSearchParams();
+    if (entityType) params.set("entity_type", entityType);
+    const query = params.toString();
+    const suffix = query ? `?${query}` : "";
+    return request<EntityView[]>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/entities${suffix}`,
+    );
+  },
+  listRelations: (
+    caseId: string,
+    filters?: { kind?: string; review_status?: string },
+  ) => {
+    const params = new URLSearchParams();
+    if (filters?.kind) params.set("kind", filters.kind);
+    if (filters?.review_status) params.set("review_status", filters.review_status);
+    const query = params.toString();
+    const suffix = query ? `?${query}` : "";
+    return request<RelationView[]>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/relations${suffix}`,
+    );
+  },
+  getEntityDetail: (caseId: string, entityId: string) =>
+    request<EntityDetailView>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/entities/${encodeURIComponent(entityId)}`,
+    ),
+  listChatMessages: (caseId: string) =>
+    request<ChatMessageView[]>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/chat/messages`,
+    ),
+  sendChatMessage: (caseId: string, body: ChatSendRequest) =>
+    requestPost<ChatSendResponse>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/chat/messages`,
+      body,
+    ),
+  clearChatMessages: (caseId: string) =>
+    requestDelete<{ deleted: number }>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/chat/messages`,
+    ),
 };
 
 export { ApiError };

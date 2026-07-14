@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import type { JobView } from "../../api/types";
 import { StatusBadge } from "../StatusBadge";
 import { formatRelativeTime, topicLabel } from "./format";
@@ -30,7 +31,12 @@ export function ActiveJobsTable({ jobs }: { jobs: JobView[] }) {
               className="border-t border-slate-800/80 hover:bg-slate-900/40"
             >
               <td className="px-3 py-2.5 font-medium text-slate-200">
-                {topicLabel(job.topic)}
+                <Link
+                  to={`/jobs/${encodeURIComponent(job.id)}`}
+                  className="text-cyan-300 hover:underline"
+                >
+                  {topicLabel(job.topic)}
+                </Link>
               </td>
               <td className="px-3 py-2.5">
                 <StatusBadge value={String(job.status)} />

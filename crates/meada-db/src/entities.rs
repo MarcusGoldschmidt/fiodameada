@@ -1,14 +1,15 @@
 use crate::case_validate::{ensure_case_exists, ensure_record_belongs_to_case};
 use crate::DB;
-use crate::query::{take_one, take_option};
+use crate::query::{take_one, take_option, take_vec};
 use anyhow::Context;
 use meada_core::{
     Company, CreateCompanyInput, CreateDocumentInput, CreateEventInput, CreateLocationInput,
     CreateMentionInput, CreateOrganizationInput, CreatePersonInput, CreateRelationInput,
-    CreateRoleInput, CreateValueInput, Document, Event, Location, Mention, Organization, Person,
-    Relation, Role, UpdateDocumentInput, UpdateRelationInput, Value,
+    CreateRoleInput, CreateValueInput, Document, Event, ListRelationsFilter, Location, Mention,
+    Organization, Person, Relation, RelationKind, Role, UpdateDocumentInput,
+    UpdateRelationInput, Value,
 };
-use surrealdb::types::{RecordId, SurrealValue, object};
+use surrealdb::types::{RecordId, SurrealValue, ToSql, object};
 use uuid::Uuid;
 
 #[tracing::instrument(skip(db, input))]
@@ -336,6 +337,20 @@ pub async fn get_mention(db: &DB, id: &RecordId) -> anyhow::Result<Option<Mentio
     take_option(&mut response)
 }
 
+#[tracing::instrument(skip(db))]
+pub async fn list_mentions_by_evidence(
+    db: &DB,
+    evidence_id: &RecordId,
+) -> anyhow::Result<Vec<Mention>> {
+    let mut response = db
+        .query("SELECT * FROM mention WHERE evidence_id = $evidence_id")
+        .bind(object! { evidence_id: evidence_id.clone() })
+        .await
+        .context("failed to list mentions by evidence")?;
+
+    take_vec(&mut response)
+}
+
 #[tracing::instrument(skip(db, input))]
 pub async fn create_relation(db: &DB, input: CreateRelationInput) -> anyhow::Result<Relation> {
     ensure_case_exists(db, &input.case_id).await?;
@@ -416,4 +431,295 @@ pub async fn get_relation(db: &DB, id: &RecordId) -> anyhow::Result<Option<Relat
         .await
         .context("failed to fetch relation")?;
     take_option(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn list_relations_by_case(
+    db: &DB,
+    case_id: &RecordId,
+    filter: &ListRelationsFilter,
+) -> anyhow::Result<Vec<Relation>> {
+    let mut response = db
+        .query(
+            "SELECT * FROM relation
+            WHERE case_id = $case_id
+            AND IF $kind != NONE THEN kind = $kind ELSE true END
+            AND IF $review_status != NONE THEN review_status = $review_status ELSE true END",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            kind: filter.kind.clone(),
+            review_status: filter.review_status.clone(),
+        })
+        .await
+        .context("failed to list relations by case")?;
+    take_vec(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn list_relations_by_evidence(
+    db: &DB,
+    evidence_id: &RecordId,
+) -> anyhow::Result<Vec<Relation>> {
+    let mut response = db
+        .query(
+            "SELECT * FROM relation
+            WHERE $evidence_id IN evidence_ids
+            ORDER BY created_at ASC",
+        )
+        .bind(object! { evidence_id: evidence_id.clone() })
+        .await
+        .context("failed to list relations by evidence")?;
+    take_vec(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn list_relations_for_entity(
+    db: &DB,
+    entity_id: &RecordId,
+) -> anyhow::Result<Vec<Relation>> {
+    let mut response = db
+        .query("SELECT * FROM relation WHERE from_id = $entity_id OR to_id = $entity_id")
+        .bind(object! { entity_id: entity_id.clone() })
+        .await
+        .context("failed to list relations for entity")?;
+    take_vec(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn list_mentions_by_entity(
+    db: &DB,
+    entity_id: &RecordId,
+) -> anyhow::Result<Vec<Mention>> {
+    let mut response = db
+        .query("SELECT * FROM mention WHERE entity_id = $entity_id")
+        .bind(object! { entity_id: entity_id.clone() })
+        .await
+        .context("failed to list mentions by entity")?;
+    take_vec(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn find_person_by_email(
+    db: &DB,
+    case_id: &RecordId,
+    email: &str,
+) -> anyhow::Result<Option<Person>> {
+    let mut response = db
+        .query(
+            "SELECT * FROM person
+            WHERE case_id = $case_id AND identifiers.email = $email
+            LIMIT 1",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            email: email.to_string(),
+        })
+        .await
+        .context("failed to find person by email")?;
+    take_option(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn find_company_by_cnpj(
+    db: &DB,
+    case_id: &RecordId,
+    cnpj: &str,
+) -> anyhow::Result<Option<Company>> {
+    let mut response = db
+        .query(
+            "SELECT * FROM company WHERE case_id = $case_id AND cnpj = $cnpj LIMIT 1",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            cnpj: cnpj.to_string(),
+        })
+        .await
+        .context("failed to find company by cnpj")?;
+    take_option(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn find_entity_by_normalized_name(
+    db: &DB,
+    case_id: &RecordId,
+    table: &str,
+    name: &str,
+) -> anyhow::Result<Option<RecordId>> {
+    let normalized = normalize_name(name);
+    let query = format!(
+        "SELECT id FROM {table}
+        WHERE case_id = $case_id AND string::lowercase(name) = $normalized
+        LIMIT 1"
+    );
+    let mut response = db
+        .query(query)
+        .bind(object! {
+            case_id: case_id.clone(),
+            normalized: normalized,
+        })
+        .await
+        .with_context(|| format!("failed to find entity in {table}"))?;
+
+    #[derive(SurrealValue, Debug)]
+    struct IdRow {
+        id: RecordId,
+    }
+
+    let rows: Vec<IdRow> = take_vec(&mut response)?;
+    Ok(rows.into_iter().next().map(|row| row.id))
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn mention_exists(
+    db: &DB,
+    case_id: &RecordId,
+    evidence_id: &RecordId,
+    artifact_id: Option<&RecordId>,
+    span_text: &str,
+    entity_id: &RecordId,
+) -> anyhow::Result<bool> {
+    let mut response = db
+        .query(
+            "SELECT count() AS count FROM mention
+            WHERE case_id = $case_id
+            AND evidence_id = $evidence_id
+            AND span_text = $span_text
+            AND entity_id = $entity_id
+            AND IF $artifact_id != NONE THEN artifact_id = $artifact_id ELSE artifact_id = NONE END
+            GROUP ALL",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            evidence_id: evidence_id.clone(),
+            artifact_id: artifact_id.cloned(),
+            span_text: span_text.to_string(),
+            entity_id: entity_id.clone(),
+        })
+        .await
+        .context("failed to check mention existence")?;
+
+    #[derive(SurrealValue, Debug)]
+    struct CountRow {
+        count: i64,
+    }
+
+    let rows: Vec<CountRow> = take_vec(&mut response)?;
+    Ok(rows.first().is_some_and(|row| row.count > 0))
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn relation_exists(
+    db: &DB,
+    case_id: &RecordId,
+    from_id: &RecordId,
+    to_id: &RecordId,
+    kind: RelationKind,
+) -> anyhow::Result<bool> {
+    let mut response = db
+        .query(
+            "SELECT count() AS count FROM relation
+            WHERE case_id = $case_id AND from_id = $from_id AND to_id = $to_id AND kind = $kind
+            GROUP ALL",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            from_id: from_id.clone(),
+            to_id: to_id.clone(),
+            kind: kind,
+        })
+        .await
+        .context("failed to check relation existence")?;
+
+    #[derive(SurrealValue, Debug)]
+    struct CountRow {
+        count: i64,
+    }
+
+    let rows: Vec<CountRow> = take_vec(&mut response)?;
+    Ok(rows.first().is_some_and(|row| row.count > 0))
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn neighbors(
+    db: &DB,
+    entity_id: &RecordId,
+    hops: u32,
+) -> anyhow::Result<Vec<RecordId>> {
+    if hops == 0 {
+        return Ok(vec![entity_id.clone()]);
+    }
+
+    let mut visited = std::collections::HashSet::new();
+    let mut frontier = vec![entity_id.clone()];
+    visited.insert(record_key(entity_id));
+
+    for _ in 0..hops {
+        let mut next = Vec::new();
+        for current in &frontier {
+            let relations = list_relations_for_entity(db, current).await?;
+            for relation in relations {
+                for neighbor in [&relation.from_id, &relation.to_id] {
+                    if neighbor == current {
+                        continue;
+                    }
+                    let key = record_key(neighbor);
+                    if visited.insert(key) {
+                        next.push(neighbor.clone());
+                    }
+                }
+            }
+        }
+        frontier = next;
+        if frontier.is_empty() {
+            break;
+        }
+    }
+
+    visited.remove(&record_key(entity_id));
+    Ok(frontier)
+}
+
+pub async fn list_entity_ids_by_case(
+    db: &DB,
+    case_id: &RecordId,
+    table: Option<&str>,
+) -> anyhow::Result<Vec<RecordId>> {
+    let tables = if let Some(table) = table {
+        vec![table.to_string()]
+    } else {
+        vec![
+            "person", "company", "organization", "document", "event", "role", "location", "value",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+    };
+
+    let mut ids = Vec::new();
+    for table in tables {
+        let query = format!("SELECT id FROM {table} WHERE case_id = $case_id");
+        let mut response = db
+            .query(query)
+            .bind(object! { case_id: case_id.clone() })
+            .await
+            .with_context(|| format!("failed to list entities from {table}"))?;
+
+        #[derive(SurrealValue, Debug)]
+        struct IdRow {
+            id: RecordId,
+        }
+
+        let rows: Vec<IdRow> = take_vec(&mut response)?;
+        ids.extend(rows.into_iter().map(|row| row.id));
+    }
+    Ok(ids)
+}
+
+fn normalize_name(name: &str) -> String {
+    name.trim().to_ascii_lowercase()
+}
+
+fn record_key(id: &RecordId) -> String {
+    id.to_sql()
 }

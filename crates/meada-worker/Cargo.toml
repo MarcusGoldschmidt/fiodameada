@@ -23,6 +23,9 @@ html-extractor = { workspace = true }
 spreadsheet-extractor = { workspace = true }
 office-extractor = { workspace = true }
 transcription-extractor = { workspace = true }
+meada-ai = { workspace = true }
+meada-graph = { workspace = true }
+regex = { workspace = true }
 
 anyhow = { workspace = true }
 async-trait = { workspace = true }

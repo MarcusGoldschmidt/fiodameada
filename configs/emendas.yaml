@@ -1,0 +1,54 @@
+case:
+  name: emendas
+  description: Parliamentary amendments investigation (./data/emendas)
+  metadata:
+    priority: normal
+
+extractors:
+  transcription:
+    enabled: true
+    base_url: http://localhost:8001/v1
+    model: Systran/faster-whisper-small
+    language: pt
+
+rag:
+  enabled: true
+  chunking:
+    max_tokens: 512
+    overlap: 64
+  embedding:
+    provider: ollama
+    base_url: http://localhost:11434
+    model: nomic-embed-text
+    dimensions: 768
+  retrieval:
+    bm25_weight: 1.0
+    vector_weight: 1.0
+  generation:
+    provider: ollama
+    base_url: http://localhost:11434
+    model: gemma4:e4b
+    temperature: 0.1
+  graph:
+    enabled: true
+    extraction:
+      provider: ollama
+      base_url: http://localhost:11434
+      model: gemma4:e4b
+      temperature: 0.1
+    communities:
+      min_size: 3
+      summary_max_tokens: 512
+    retrieval:
+      graph_hops: 2
+      community_top_k: 3
+      chunk_weight: 1.0
+      graph_weight: 0.8
+      community_weight: 0.6
+
+sources:
+  - name: emendas
+    kind: folder
+    path: ../data/emendas
+    copy_blobs: false
+    enabled: true

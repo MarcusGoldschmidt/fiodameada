@@ -24,6 +24,10 @@ const TOPIC_LABELS: Record<string, string> = {
   load_pagination: "Load",
   dispatch_evidence: "Dispatch",
   run_extractor: "Extract",
+  index_embeddings: "Index embeddings",
+  extract_entities: "Extract entities",
+  extract_relations: "Extract relations",
+  update_graph: "Update graph",
 };
 
 export function topicLabel(topic: string): string {
@@ -35,4 +39,8 @@ export const PIPELINE_TOPIC_ORDER = [
   "load_pagination",
   "dispatch_evidence",
   "run_extractor",
+  "index_embeddings",
+  "extract_entities",
+  "extract_relations",
+  "update_graph",
 ] as const;

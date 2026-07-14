@@ -1,15 +1,16 @@
 use anyhow::{Context, bail};
 use meada::DB;
 use meada::core::JobStatus;
-use meada_worker::parse_record_id;
+use meada_worker::{parse_record_id, record_id_to_string};
 use surrealdb::types::RecordId;
 use tracing::Instrument;
 
+use crate::graph::entity_view_from_id;
 use crate::views::{
     ArtifactView, CaseView, EvidenceDetailView, EvidenceView, EvidencesListResult,
     ExtractorRunDetailView, JobDetailView, JobView, LoaderPaginationDetailView, Paginated,
     SourceView, evidence_detail, extractor_run_detail, job_detail, job_references_evidence,
-    loader_pagination_detail,
+    loader_pagination_detail, mention_view,
 };
 
 #[tracing::instrument(skip(db))]
@@ -151,6 +152,24 @@ pub async fn get_evidence_detail(db: &DB, id: &str) -> anyhow::Result<EvidenceDe
         .await
         .context("failed to list child evidences")?;
     let jobs = related_jobs(db, &evidence.case_id, &evidence_id).await?;
+    let chunks = meada::db::chunks::list_chunks_by_evidence(db, &evidence_id)
+        .await
+        .context("failed to list chunks")?;
+    let mention_records = meada::db::entities::list_mentions_by_evidence(db, &evidence_id)
+        .await
+        .context("failed to list mentions")?;
+    let relations = meada::db::entities::list_relations_by_evidence(db, &evidence_id)
+        .await
+        .context("failed to list relations")?;
+
+    let mut mentions = Vec::with_capacity(mention_records.len());
+    for mention in &mention_records {
+        let (entity_type, entity_display_name) = match entity_view_from_id(db, &mention.entity_id).await? {
+            Some(view) => (view.entity_type, view.display_name),
+            None => ("unknown".to_string(), record_id_to_string(&mention.entity_id)),
+        };
+        mentions.push(mention_view(mention, &entity_type, &entity_display_name));
+    }
 
     Ok(evidence_detail(
         &evidence,
@@ -158,6 +177,9 @@ pub async fn get_evidence_detail(db: &DB, id: &str) -> anyhow::Result<EvidenceDe
         extractor_runs,
         children,
         jobs,
+        chunks,
+        mentions,
+        relations,
     ))
     }
     .instrument(span)

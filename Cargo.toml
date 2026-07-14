@@ -28,6 +28,9 @@ members = [
     "crates/extractors/spreadsheet-extractor",
     "crates/extractors/office-extractor",
     "crates/extractors/transcription-extractor",
+    "crates/meada-ai",
+    "crates/meada-graph",
+    "crates/meada-mcp",
 ]
 
 [workspace.package]
@@ -79,6 +82,11 @@ transcription-extractor = { path = "crates/extractors/transcription-extractor" }
 html-extractor = { path = "crates/extractors/html-extractor" }
 spreadsheet-extractor = { path = "crates/extractors/spreadsheet-extractor" }
 office-extractor = { path = "crates/extractors/office-extractor" }
+meada-ai = { path = "crates/meada-ai" }
+meada-mcp = { path = "crates/meada-mcp" }
+rmcp = { version = "2.2", features = ["server", "macros", "schemars"] }
+schemars = "1.1"
+meada-graph = { path = "crates/meada-graph" }
 calamine = "0.36"
 csv = "1.3"
 quick-xml = "0.37"

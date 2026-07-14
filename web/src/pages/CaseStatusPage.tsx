@@ -46,7 +46,7 @@ export function CaseStatusPage() {
           Active jobs unavailable: {jobsError}
         </p>
       )}
-      <PipelineStatusPanel status={status} activeJobs={activeJobs} />
+      <PipelineStatusPanel status={status} activeJobs={activeJobs} caseId={caseId} />
     </>
   );
 }

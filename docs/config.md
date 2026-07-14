@@ -9,6 +9,7 @@ Este documento descreve o arquivo YAML usado com `meada run --config` e a seçã
 | `case` | Nome, descrição e metadados livres do caso |
 | `sources` | Loaders (folder, runtime) e parâmetros de coleta |
 | `extractors` | Extractors habilitados e configuração por plugin |
+| `rag` | Chunking, embeddings, retrieval híbrido e geração RAG |
 
 Exemplo mínimo: [`configs/example.yaml`](../configs/example.yaml).
 
@@ -208,3 +209,65 @@ Definições em [`meada-core/src/config/extractors.rs`](../crates/meada-core/src
 - `MetadataExtractorConfig`, `ArchiveExtractorConfig`, `PdfExtractorConfig`, `RegexExtractorConfig`, `OcrExtractorConfig`, `HtmlExtractorConfig`, `SpreadsheetExtractorConfig`, `OfficeExtractorConfig`
 
 Para criar novos extractors e registrá-los, veja [extractors.md](extractors.md).
+
+## Seção `rag`
+
+Persistida em `case.metadata.rag`. Controla chunking, embeddings, busca híbrida e geração.
+
+```yaml
+rag:
+  enabled: true
+  chunking:
+    max_tokens: 512
+    overlap: 64
+  embedding:
+    provider: mock        # mock | ollama
+    base_url: http://localhost:11434
+    model: nomic-embed-text
+    dimensions: 768
+    # Com provider=ollama: baixe o modelo antes de indexar (`ollama pull nomic-embed-text`).
+    # O worker chama POST /api/embed (não o legado /api/embeddings).
+  retrieval:
+    bm25_weight: 1.0
+    vector_weight: 1.0
+  generation:
+    provider: mock
+    model: llama3.2
+    temperature: 0.1
+  graph:
+    enabled: true
+    extraction:
+      provider: mock        # mock | ollama
+      model: llama3.2
+    communities:
+      min_size: 3
+      summary_max_tokens: 512
+    retrieval:
+      graph_hops: 2
+      community_top_k: 3
+      chunk_weight: 1.0
+      graph_weight: 0.8
+      community_weight: 0.6
+```
+
+Com `embedding.provider: ollama`, o Ollama precisa estar rodando e o modelo deve estar baixado (`ollama pull <model>`). O worker usa `POST /api/embed` com o campo `input` (o endpoint legado `/api/embeddings` não é suportado em versões recentes do Ollama).
+
+Workers:
+
+- **`index_embeddings`** — chunka texto indexável, persiste em `chunk`, gera embedding; encadeia `extract_entities`
+- **`extract_entities`** / **`extract_relations`** — `ExtractionProvider` (mock/ollama) com contexto RAG
+- **`update_graph`** — comunidades + sumários em `graph_community`
+
+API:
+
+- `POST /api/v1/cases/{id}/retrieve` — `keyword` | `semantic` | `hybrid` | `hybrid_graph` | `global_graph`
+- `POST /api/v1/cases/{id}/ask` — RAG + contexto de grafo quando `graph.enabled`
+- `GET /api/v1/cases/{id}/entities` — lista entidades
+- `GET /api/v1/cases/{id}/entities/{eid}` — detalhe + mentions
+- `GET /api/v1/cases/{id}/relations` — relações (`?kind=`, `?review_status=`)
+- `GET /api/v1/cases/{id}/graph/subgraph?entity_id=&depth=2`
+- `GET /api/v1/cases/{id}/communities` — comunidades com sumários
+
+Crates: [`meada-ai`](../crates/meada-ai/) (extraction, retrieve), [`meada-graph`](../crates/meada-graph/) (traversal, comunidades, graph retrieve).
+
+Definições Rust: [`meada-core/src/config/rag.rs`](../crates/meada-core/src/config/rag.rs).

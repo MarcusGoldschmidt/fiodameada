@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
-use meada::core::{CreateCaseInput, CreateSourceInput, ExtractorsConfig, SourceConfig};
+use meada::core::{CreateCaseInput, CreateSourceInput, ExtractorsConfig, RagConfig, SourceConfig};
 use serde::Deserialize;
 use surrealdb::types::RecordId;
 use tokio::fs;
@@ -13,6 +13,8 @@ pub struct CaseFile {
     pub sources: Vec<SourceEntry>,
     #[serde(default)]
     pub extractors: Option<ExtractorsConfig>,
+    #[serde(default)]
+    pub rag: Option<RagConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -260,6 +262,15 @@ impl CaseFile {
                 map.insert(
                     "extractors".to_string(),
                     serde_json::to_value(extractors).expect("extractors config serializes"),
+                );
+            }
+        }
+
+        if let Some(rag) = &self.rag {
+            if let serde_json::Value::Object(ref mut map) = metadata {
+                map.insert(
+                    "rag".to_string(),
+                    serde_json::to_value(rag).expect("rag config serializes"),
                 );
             }
         }

@@ -99,11 +99,52 @@ export interface JobView {
   updated_at: string;
 }
 
+export interface JobEventView {
+  id: string;
+  job_id: string;
+  event: string;
+  payload: unknown;
+  created_at: string;
+}
+
+export interface JobDetailView extends JobView {
+  payload: unknown;
+  events: JobEventView[];
+}
+
 export interface EvidenceDetailView extends EvidenceView {
   artifacts: ArtifactView[];
   extractor_runs: ExtractorRunView[];
   children: EvidenceView[];
   jobs: JobView[];
+  chunks: ChunkView[];
+  mentions: EvidenceMentionView[];
+  relations: RelationView[];
+}
+
+export interface ChunkView {
+  id: string;
+  chunk_index: number;
+  text: string;
+  span_start: number;
+  span_end: number;
+  source_kind: string;
+  artifact_id?: string | null;
+  has_embedding: boolean;
+  embedding_model?: string | null;
+}
+
+export interface EvidenceMentionView {
+  id: string;
+  entity_id: string;
+  entity_type: string;
+  entity_display_name: string;
+  artifact_id?: string | null;
+  span_text: string;
+  span_start: number;
+  span_end: number;
+  confidence: number;
+  extractor: string;
 }
 
 export interface JobCounts {
@@ -157,4 +198,154 @@ export interface CaseStatusView {
   extractor_timings: KindTimingStats[];
   job_timings: KindTimingStats[];
   topics: TopicProgress[];
+}
+
+export type RelationKind =
+  | "WorksAt"
+  | "Owns"
+  | "Mentions"
+  | "AppearsIn"
+  | "PartyTo"
+  | "HasValue"
+  | "Involves"
+  | "LocatedAt"
+  | "RelatedTo";
+
+export type ReviewStatus = "Pending" | "Approved" | "Rejected" | "Superseded";
+
+export interface EntityView {
+  id: string;
+  entity_type: string;
+  display_name: string;
+  table: string;
+}
+
+export interface MentionView {
+  id: string;
+  entity_id: string;
+  evidence_id?: string | null;
+  artifact_id?: string | null;
+  span_text: string;
+  confidence: number;
+  extractor: string;
+}
+
+export interface EntityDetailView {
+  id: string;
+  entity_type: string;
+  display_name: string;
+  table: string;
+  data: Record<string, unknown>;
+  mentions: MentionView[];
+}
+
+export interface RelationView {
+  id: string;
+  kind: RelationKind;
+  from_id: string;
+  to_id: string;
+  evidence_ids: string[];
+  mention_ids: string[];
+  confidence: number;
+  review_status: ReviewStatus;
+  justification?: string | null;
+}
+
+export interface GraphNode {
+  id: string;
+  entity_type: string;
+  display_name: string;
+}
+
+export interface GraphLink {
+  id: string;
+  source: string;
+  target: string;
+  kind: RelationKind;
+  confidence: number;
+  review_status: ReviewStatus;
+}
+
+export interface GraphData {
+  nodes: GraphNode[];
+  links: GraphLink[];
+}
+
+export type ChatMessageRole = "user" | "assistant";
+
+export type RetrieveMode =
+  | "keyword"
+  | "semantic"
+  | "hybrid"
+  | "hybrid_graph"
+  | "global_graph";
+
+export interface RagCitationView {
+  chunk_id: string;
+  evidence_id: string;
+  artifact_id?: string | null;
+  quote: string;
+  confidence: number;
+  source_key?: string | null;
+  entity_ids?: string[];
+  relation_ids?: string[];
+}
+
+export interface TextSpanView {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface ChunkHitView {
+  score: number;
+  text: string;
+  chunk_id: string;
+  evidence_id: string;
+  artifact_id?: string | null;
+  source_key: string;
+  span: TextSpanView;
+}
+
+export interface GraphContextHit {
+  score: number;
+  kind: "fact" | "community";
+  text: string;
+  entity_ids?: string[];
+  relation_ids?: string[];
+  community_id?: string | null;
+}
+
+export interface AskToolingView {
+  requested_mode: RetrieveMode;
+  effective_mode: RetrieveMode;
+  top_k: number;
+  model: string;
+  justification: string;
+  hits: ChunkHitView[];
+  graph_context: GraphContextHit[];
+}
+
+export interface ChatMessageMetadata {
+  citations?: RagCitationView[];
+  tooling?: AskToolingView;
+}
+
+export interface ChatMessageView {
+  id: string;
+  role: ChatMessageRole;
+  content: string;
+  metadata?: ChatMessageMetadata | null;
+  created_at: string;
+}
+
+export interface ChatSendRequest {
+  query: string;
+  top_k?: number;
+  mode?: RetrieveMode;
+}
+
+export interface ChatSendResponse {
+  user_message: ChatMessageView;
+  assistant_message: ChatMessageView;
 }

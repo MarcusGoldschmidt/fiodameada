@@ -90,10 +90,20 @@ services:
       retries: 3
       start_period: 30s
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: meada-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+
 volumes:
   clickstack-db:
   clickstack-ch:
   clickstack-ch-logs:
   surrealdb-data:
   iggy-data:
+  ollama-data:
 

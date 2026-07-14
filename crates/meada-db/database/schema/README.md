@@ -11,6 +11,7 @@ Each `.surql` file defines one table. Rust models live in `meada-core/src/models
 | `ExtractorRun` | `extractor_runs.surql` | `extractor_run` |
 | `Evidence` | `evidences.surql` | `evidence` |
 | `Artifact` | `artifacts.surql` | `artifact` |
+| `Chunk` | `chunks.surql` | `chunk` |
 | `Person` | `persons.surql` | `person` |
 | `Company` | `companies.surql` | `company` |
 | `Organization` | `organizations.surql` | `organization` |
@@ -21,9 +22,11 @@ Each `.surql` file defines one table. Rust models live in `meada-core/src/models
 | `Value` | `values.surql` | `value` |
 | `Mention` | `mentions.surql` | `mention` |
 | `Relation` | `relations.surql` | `relation` |
+| `GraphCommunity` | `graph_communities.surql` | `graph_community` |
 | `Job` | `jobs.surql` | `job` |
 | `JobEvent` | `job_events.surql` | `job_event` |
 | `SessionEventRecord` | `session_events.surql` | `session_event` |
+| `ChatMessage` | `chat_messages.surql` | `chat_message` |
 
 Schemas are embedded via `surrealkit::embed_schema!()` and synced on connect.
 

@@ -19,6 +19,12 @@ export function Layout() {
                 Pipeline
               </Link>
               <Link
+                to={`/cases/${caseId}/jobs`}
+                className="hover:text-cyan-300"
+              >
+                Jobs
+              </Link>
+              <Link
                 to={`/cases/${caseId}/sources`}
                 className="hover:text-cyan-300"
               >
@@ -29,6 +35,18 @@ export function Layout() {
                 className="hover:text-cyan-300"
               >
                 Busca
+              </Link>
+              <Link
+                to={`/cases/${caseId}/graph`}
+                className="hover:text-cyan-300"
+              >
+                Grafo
+              </Link>
+              <Link
+                to={`/cases/${caseId}/chat`}
+                className="hover:text-cyan-300"
+              >
+                Chat
               </Link>
             </nav>
           )}

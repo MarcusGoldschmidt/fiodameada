@@ -7,6 +7,8 @@ mod query;
 mod quiet_stdout;
 
 pub mod artifacts;
+pub mod chat_messages;
+pub mod chunks;
 pub mod cases;
 pub mod entities;
 pub mod evidence_convert;
@@ -19,6 +21,8 @@ pub mod loader_runs;
 pub mod search;
 pub mod session_events;
 pub mod sources;
+pub mod graph_communities;
+pub mod retrieve;
 
 pub use config::DbConfig;
 pub use connect::connect;

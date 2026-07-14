@@ -4,7 +4,8 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use meada::core::{
     ExtractorRunStatus, JobStatus, LoaderRun, LoaderRunStatus, Source,
-    KIND_DISPATCH_EVIDENCE, KIND_LOAD_PAGINATION, KIND_RUN_EXTRACTOR, KIND_START_LOADER_RUN,
+    KIND_DISPATCH_EVIDENCE, KIND_EXTRACT_ENTITIES, KIND_EXTRACT_RELATIONS, KIND_INDEX_EMBEDDINGS,
+    KIND_LOAD_PAGINATION, KIND_RUN_EXTRACTOR, KIND_START_LOADER_RUN, KIND_UPDATE_GRAPH,
 };
 use meada::DB;
 use meada_worker::record_id_to_string;
@@ -307,6 +308,10 @@ impl Default for MonitorSnapshot {
                 topic_slot(KIND_LOAD_PAGINATION, "load_pagination"),
                 topic_slot(KIND_DISPATCH_EVIDENCE, "dispatch_evidence"),
                 topic_slot(KIND_RUN_EXTRACTOR, "run_extractor"),
+                topic_slot(KIND_INDEX_EMBEDDINGS, "index_embeddings"),
+                topic_slot(KIND_EXTRACT_ENTITIES, "extract_entities"),
+                topic_slot(KIND_EXTRACT_RELATIONS, "extract_relations"),
+                topic_slot(KIND_UPDATE_GRAPH, "update_graph"),
             ],
         }
     }

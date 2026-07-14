@@ -1,0 +1,23 @@
+[package]
+name = "meada-mcp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+meada = { path = "../meada" }
+meada-api = { workspace = true }
+meada-core = { workspace = true }
+meada-storage = { workspace = true }
+meada-worker = { workspace = true }
+rmcp = { workspace = true }
+schemars = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+surrealdb = { workspace = true }
+
+[dev-dependencies]
+meada-db = { workspace = true }
+meada-core = { workspace = true }
+chrono = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

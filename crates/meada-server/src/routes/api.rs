@@ -4,14 +4,17 @@ use axum::{
     extract::{Path, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{delete, get, post},
 };
 use meada_api::{
-    case_status, content_disposition, get_artifact, get_case, get_evidence_detail,
-    get_extractor_run_detail, get_job_detail, get_loader_pagination_detail, get_source,
-    list_artifacts, list_cases, list_evidences, list_jobs, list_sources,
-    open_evidence_content, search_evidences,
+    ask_case, case_status, clear_chat_messages, content_disposition, get_artifact, get_case,
+    get_entity_detail, get_evidence_detail, get_extractor_run_detail, get_job_detail,
+    get_loader_pagination_detail, get_source, get_subgraph, list_artifacts, list_cases,
+    list_chat_messages, list_communities, list_entities, list_evidences, list_jobs, list_relations,
+    list_sources, open_evidence_content, parse_entity_id, retrieve_chunks, search_evidences,
+    send_chat_message, to_chunk_hit_views, to_graph_context_views,
 };
+use meada_core::{ListRelationsFilter, RetrieveRequest};
 use meada_worker::parse_record_id;
 use serde::Serialize;
 use serde_json::json;
@@ -42,6 +45,14 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/loader-paginations/{id}", get(loader_pagination_by_id))
         .route("/api/v1/extractor-runs/{id}", get(extractor_run_by_id))
         .route("/api/v1/search", get(search))
+        .route("/api/v1/cases/{id}/retrieve", post(retrieve))
+        .route("/api/v1/cases/{id}/ask", post(ask))
+        .route("/api/v1/cases/{id}/chat/messages", get(chat_messages).post(chat_send).delete(chat_clear))
+        .route("/api/v1/cases/{id}/entities", get(case_entities))
+        .route("/api/v1/cases/{id}/entities/{eid}", get(case_entity_by_id))
+        .route("/api/v1/cases/{id}/relations", get(case_relations))
+        .route("/api/v1/cases/{id}/graph/subgraph", get(case_subgraph))
+        .route("/api/v1/cases/{id}/communities", get(case_communities))
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -336,6 +347,196 @@ async fn search(
         }
     })?;
     Ok(Json(serde_json::to_value(views).unwrap()))
+}
+
+async fn retrieve(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<RetrieveRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let response = retrieve_chunks(&state.db, &case_id, request)
+        .await
+        .map_err(|err| {
+            let message = err.to_string();
+            if message.contains("disabled") {
+                ApiError::bad_request(message)
+            } else {
+                ApiError::internal(err)
+            }
+        })?;
+    Ok(Json(
+        serde_json::json!({
+            "hits": to_chunk_hit_views(response.clone()),
+            "graph_context": to_graph_context_views(&response),
+        }),
+    ))
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct EntitiesQuery {
+    entity_type: Option<String>,
+}
+
+async fn case_entities(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<EntitiesQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let views = list_entities(
+        &state.db,
+        &case_id,
+        query.entity_type.as_deref(),
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::to_value(views).unwrap()))
+}
+
+async fn case_entity_by_id(
+    State(state): State<AppState>,
+    Path((id, eid)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let _case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let entity_id = parse_entity_id(&eid).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let view = get_entity_detail(&state.db, &entity_id)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::not_found("entity not found"))?;
+    Ok(Json(serde_json::to_value(view).unwrap()))
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct RelationsQuery {
+    kind: Option<String>,
+    review_status: Option<String>,
+}
+
+async fn case_relations(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<RelationsQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let filter = ListRelationsFilter {
+        kind: query.kind.and_then(|value| serde_json::from_value(json!(value)).ok()),
+        review_status: query
+            .review_status
+            .and_then(|value| serde_json::from_value(json!(value)).ok()),
+    };
+    let views = list_relations(&state.db, &case_id, filter)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::to_value(views).unwrap()))
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct SubgraphQuery {
+    entity_id: String,
+    #[serde(default = "default_subgraph_depth")]
+    depth: u32,
+}
+
+fn default_subgraph_depth() -> u32 {
+    2
+}
+
+async fn case_subgraph(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<SubgraphQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let _case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let entity_id =
+        parse_entity_id(&query.entity_id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let view = get_subgraph(&state.db, &entity_id, query.depth)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::to_value(view).unwrap()))
+}
+
+async fn case_communities(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let views = list_communities(&state.db, &case_id)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::to_value(views).unwrap()))
+}
+
+async fn ask(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<meada_api::AskRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let answer = ask_case(&state.db, &case_id, request)
+        .await
+        .map_err(|err| {
+            let message = err.to_string();
+            if message.contains("disabled") {
+                ApiError::bad_request(message)
+            } else {
+                ApiError::internal(err)
+            }
+        })?;
+    Ok(Json(serde_json::to_value(answer).unwrap()))
+}
+
+async fn chat_messages(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let messages = list_chat_messages(&state.db, &case_id)
+        .await
+        .map_err(chat_api_error)?;
+    Ok(Json(serde_json::to_value(messages).unwrap()))
+}
+
+async fn chat_send(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<meada_api::ChatSendRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let response = send_chat_message(&state.db, &case_id, request)
+        .await
+        .map_err(chat_api_error)?;
+    Ok(Json(serde_json::to_value(response).unwrap()))
+}
+
+async fn chat_clear(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let deleted = clear_chat_messages(&state.db, &case_id)
+        .await
+        .map_err(chat_api_error)?;
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
+fn chat_api_error(err: anyhow::Error) -> ApiError {
+    let message = err.to_string();
+    if message.contains("not found")
+        || message.contains("disabled")
+        || message.contains("requires")
+        || message.contains("must not be empty")
+    {
+        if message.contains("not found") && !message.contains("case not found") {
+            ApiError::not_found(message)
+        } else if message.contains("case not found") {
+            ApiError::not_found(message)
+        } else {
+            ApiError::bad_request(message)
+        }
+    } else {
+        ApiError::internal(err)
+    }
 }
 
 #[allow(dead_code)]

@@ -45,7 +45,15 @@ pub async fn register_worker_consumers(bus: &Bus, ctx: WorkerContext) -> anyhow:
         .await?;
     bus.register_async_consumer(crate::consumers::DispatchEvidenceConsumer::new(ctx.clone()))
         .await?;
-    bus.register_async_consumer(crate::consumers::RunExtractorConsumer::new(ctx))
+    bus.register_async_consumer(crate::consumers::RunExtractorConsumer::new(ctx.clone()))
+        .await?;
+    bus.register_async_consumer(crate::consumers::IndexEmbeddingsConsumer::new(ctx.clone()))
+        .await?;
+    bus.register_async_consumer(crate::consumers::ExtractEntitiesConsumer::new(ctx.clone()))
+        .await?;
+    bus.register_async_consumer(crate::consumers::ExtractRelationsConsumer::new(ctx.clone()))
+        .await?;
+    bus.register_async_consumer(crate::consumers::UpdateGraphConsumer::new(ctx))
         .await?;
     Ok(())
 }

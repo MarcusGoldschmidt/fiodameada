@@ -65,7 +65,7 @@ flowchart TB
 | Coleta (loaders) | Implementado — `folder-loader`, `runtime-loader` |
 | Dispatch (`dispatch_evidence`) | Implementado — roteamento MIME + config de extractors |
 | Extração (`run_extractor`) | Implementado — metadata, archive, pdf, regex, ocr, html, spreadsheet, office |
-| Entidades / grafo | Modelos e schema existem; workers ausentes |
+| Entidades / grafo | GraphRAG — `extract_entities` / `extract_relations` (LLM mock/ollama), `update_graph`, API de grafo |
 
 Fluxo implementado (coleta → dispatch → extração):
 
@@ -78,13 +78,33 @@ flowchart LR
     Evidence --> Dispatch["dispatch_evidence"]
     Dispatch --> RunExt["run_extractor"]
     RunExt --> Artifact["artifacts / evidências derivadas"]
+    Artifact --> IndexEmb["index_embeddings → chunk"]
+    IndexEmb --> ExtractEnt["extract_entities"]
+    ExtractEnt --> ExtractRel["extract_relations"]
+    ExtractRel --> UpdateGraph["update_graph → comunidades"]
     Artifact --> Dispatch
 ```
+
+### GraphRAG (implementado)
+
+Após texto indexável estar disponível (evidência `text/plain`, derivada OCR/HTML/Office, ou artefato estruturado):
+
+1. **`index_embeddings`** — resolve fontes, chunka, upserta `chunk` (BM25 + embedding); enfileira `extract_entities` quando `graph.enabled`
+2. **`extract_entities`** — retrieval híbrido + `ExtractionProvider` (mock/ollama) → entidades + `mention`
+3. **`extract_relations`** — relações sugeridas com proveniência (`ReviewStatus::Pending`)
+4. **`update_graph`** — detecção de comunidades + sumários LLM em `graph_community`
+
+Consultas:
+
+- `POST /cases/{id}/retrieve` — modos `keyword`, `semantic`, `hybrid`, `hybrid_graph`, `global_graph`
+- `POST /cases/{id}/ask` — RAG enriquecido com facts do grafo e sumários de comunidade
+- `GET /cases/{id}/entities`, `/relations`, `/graph/subgraph`, `/communities`
 
 Testes de referência:
 
 - Loader: [`load_worker.rs`](../crates/meada-worker/tests/load_worker.rs)
 - Extractors / config: [`extractors_config_worker.rs`](../crates/meada-worker/tests/extractors_config_worker.rs)
+- GraphRAG: [`graph_worker.rs`](../crates/meada-worker/tests/graph_worker.rs)
 
 Configuração de extractors por caso: [config.md](config.md). Como criar plugins: [extractors.md](extractors.md).
 
@@ -219,5 +239,6 @@ Arquivos grandes são armazenados fora do SurrealDB:
 
 ## Próximos passos
 
-- Workers para `extract_entities`, `extract_relations`, `update_graph`
 - Hot-reload de config de extractors
+- Resolução/merge manual de entidades duplicadas
+- Louvain / comunidades hierárquicas (além de connected components)

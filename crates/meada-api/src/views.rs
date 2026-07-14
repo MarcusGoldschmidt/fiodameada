@@ -1,7 +1,8 @@
 use chrono::{DateTime, Utc};
 use meada::core::{
-    Artifact, Case, Evidence, ExtractorRun, Job, JobEventKind, JobStatus, LoaderPagination,
-    LoaderPaginationStatus, ProcessingStatus, SessionEventLevel, SessionEventRecord, Source,
+    Artifact, Case, Chunk, Evidence, ExtractorRun, Job, JobEventKind, JobStatus, LoaderPagination,
+    LoaderPaginationStatus, Mention, ProcessingStatus, Relation, RelationView,
+    SessionEventLevel, SessionEventRecord, Source,
 };
 use meada_worker::record_id_to_string;
 use serde::Serialize;
@@ -177,6 +178,33 @@ pub struct JobDetailView {
 }
 
 #[derive(Serialize)]
+pub struct ChunkView {
+    pub id: String,
+    pub chunk_index: u32,
+    pub text: String,
+    pub span_start: u32,
+    pub span_end: u32,
+    pub source_kind: String,
+    pub artifact_id: Option<String>,
+    pub has_embedding: bool,
+    pub embedding_model: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct EvidenceMentionView {
+    pub id: String,
+    pub entity_id: String,
+    pub entity_type: String,
+    pub entity_display_name: String,
+    pub artifact_id: Option<String>,
+    pub span_text: String,
+    pub span_start: u32,
+    pub span_end: u32,
+    pub confidence: f64,
+    pub extractor: String,
+}
+
+#[derive(Serialize)]
 pub struct EvidenceDetailView {
     #[serde(flatten)]
     pub evidence: EvidenceView,
@@ -184,6 +212,9 @@ pub struct EvidenceDetailView {
     pub extractor_runs: Vec<ExtractorRunView>,
     pub children: Vec<EvidenceView>,
     pub jobs: Vec<JobView>,
+    pub chunks: Vec<ChunkView>,
+    pub mentions: Vec<EvidenceMentionView>,
+    pub relations: Vec<RelationView>,
 }
 
 impl From<&Case> for CaseView {
@@ -262,6 +293,47 @@ impl From<&Artifact> for ArtifactView {
             value: serde_json::to_value(&artifact.value.0).unwrap_or(serde_json::Value::Null),
             created_at: artifact.created_at,
         }
+    }
+}
+
+impl From<&Chunk> for ChunkView {
+    fn from(chunk: &Chunk) -> Self {
+        Self {
+            id: record_id_to_string(&chunk.id),
+            chunk_index: chunk.chunk_index,
+            text: chunk.text.clone(),
+            span_start: chunk.span_start,
+            span_end: chunk.span_end,
+            source_kind: chunk.source_kind.clone(),
+            artifact_id: chunk
+                .artifact_id
+                .as_ref()
+                .map(record_id_to_string),
+            has_embedding: chunk.embedding.is_some(),
+            embedding_model: chunk.embedding_model.clone(),
+        }
+    }
+}
+
+pub fn relation_view(relation: &Relation) -> RelationView {
+    RelationView {
+        id: record_id_to_string(&relation.id),
+        kind: relation.kind.clone(),
+        from_id: record_id_to_string(&relation.from_id),
+        to_id: record_id_to_string(&relation.to_id),
+        evidence_ids: relation
+            .evidence_ids
+            .iter()
+            .map(record_id_to_string)
+            .collect(),
+        mention_ids: relation
+            .mention_ids
+            .iter()
+            .map(record_id_to_string)
+            .collect(),
+        confidence: relation.confidence,
+        review_status: relation.review_status.clone(),
+        justification: relation.justification.clone(),
     }
 }
 
@@ -376,6 +448,9 @@ pub fn evidence_detail(
     extractor_runs: Vec<ExtractorRun>,
     children: Vec<Evidence>,
     jobs: Vec<Job>,
+    chunks: Vec<Chunk>,
+    mentions: Vec<EvidenceMentionView>,
+    relations: Vec<Relation>,
 ) -> EvidenceDetailView {
     EvidenceDetailView {
         evidence: EvidenceView::from(evidence),
@@ -383,6 +458,27 @@ pub fn evidence_detail(
         extractor_runs: extractor_runs.iter().map(ExtractorRunView::from).collect(),
         children: children.iter().map(EvidenceView::from).collect(),
         jobs: jobs.iter().map(JobView::from).collect(),
+        chunks: chunks.iter().map(ChunkView::from).collect(),
+        mentions,
+        relations: relations.iter().map(relation_view).collect(),
+    }
+}
+
+pub fn mention_view(mention: &Mention, entity_type: &str, entity_display_name: &str) -> EvidenceMentionView {
+    EvidenceMentionView {
+        id: record_id_to_string(&mention.id),
+        entity_id: record_id_to_string(&mention.entity_id),
+        entity_type: entity_type.to_string(),
+        entity_display_name: entity_display_name.to_string(),
+        artifact_id: mention
+            .artifact_id
+            .as_ref()
+            .map(record_id_to_string),
+        span_text: mention.span_text.clone(),
+        span_start: mention.span_start,
+        span_end: mention.span_end,
+        confidence: mention.confidence,
+        extractor: mention.extractor.clone(),
     }
 }
 

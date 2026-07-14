@@ -78,9 +78,21 @@ pub struct UpdateGraphPayload {
     pub relation_ids: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IndexEmbeddingsPayload {
+    pub case_id: String,
+    pub evidence_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_id: Option<String>,
+}
+
 pub const KIND_FETCH_EVIDENCE: &str = "fetch_evidence";
 pub const KIND_START_LOADER_RUN: &str = "start_loader_run";
 pub const KIND_LOAD_PAGINATION: &str = "load_pagination";
 pub const KIND_STORE_EVIDENCE: &str = "store_evidence";
 pub const KIND_DISPATCH_EVIDENCE: &str = "dispatch_evidence";
 pub const KIND_RUN_EXTRACTOR: &str = "run_extractor";
+pub const KIND_INDEX_EMBEDDINGS: &str = "index_embeddings";
+pub const KIND_EXTRACT_ENTITIES: &str = "extract_entities";
+pub const KIND_EXTRACT_RELATIONS: &str = "extract_relations";
+pub const KIND_UPDATE_GRAPH: &str = "update_graph";

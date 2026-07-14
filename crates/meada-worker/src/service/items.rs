@@ -7,6 +7,7 @@ use crate::context::WorkerContext;
 use crate::registry::effective_mime;
 use crate::service::dispatch_evidence::enqueue_dispatch_evidence;
 use crate::service::evidence_body_text::body_text_from_item;
+use crate::service::index_embeddings::{enqueue_index_embeddings, should_index_evidence_mime};
 use crate::service::item_content::ingest_item_content;
 
 pub(crate) fn map_io_error(context: &str, err: impl std::fmt::Display) -> RuntimeError {
@@ -119,6 +120,9 @@ pub async fn persist_items(
             evidence.parent_evidence_id.as_ref(),
         )
         .await?;
+        if should_index_evidence_mime(evidence.mime_type.as_deref()) {
+            enqueue_index_embeddings(ctx, case_id, &evidence.id, None).await?;
+        }
     }
 
     Ok(bytes_collected)

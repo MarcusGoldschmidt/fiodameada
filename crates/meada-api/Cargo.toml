@@ -5,6 +5,10 @@ edition.workspace = true
 
 [dependencies]
 meada = { path = "../meada" }
+meada-core = { workspace = true }
+meada-db = { workspace = true }
+meada-ai = { workspace = true }
+meada-graph = { workspace = true }
 meada-storage = { workspace = true }
 meada-worker = { workspace = true }
 anyhow = { workspace = true }
