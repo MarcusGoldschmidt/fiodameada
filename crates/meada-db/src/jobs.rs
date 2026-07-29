@@ -306,6 +306,118 @@ pub async fn fail_job(
     Ok(job.status)
 }
 
+#[tracing::instrument(name = "jobs.reprocess_dead_job", skip(db), fields(job.id = ?job_id))]
+pub async fn reprocess_dead_job(db: &DB, job_id: &RecordId) -> anyhow::Result<Job> {
+    let mut response = db
+        .query(
+            "UPDATE $id SET
+                status = 'Queued',
+                attempts = 0,
+                worker_id = NONE,
+                leased_until = NONE,
+                available_at = time::now(),
+                last_error = NONE,
+                started_at = NONE,
+                duration_ms = NONE,
+                updated_at = time::now()
+            WHERE status = 'Dead'
+            RETURN AFTER",
+        )
+        .bind(object! { id: job_id.clone() })
+        .await
+        .context("failed to reprocess dead job")?;
+
+    let updated: Vec<Job> = response.take(0)?;
+    let job = updated
+        .into_iter()
+        .next()
+        .context("job not found or not dead")?;
+
+    record_job_event(
+        db,
+        JobEventInput {
+            case_id: job.case_id.clone(),
+            job_id: job_id.clone(),
+            event: JobEventKind::Requeued,
+            payload: serde_json::Value::Null,
+        },
+    )
+    .await?;
+
+    Ok(job)
+}
+
+#[tracing::instrument(
+    name = "jobs.reprocess_dead_jobs_by_case",
+    skip(db),
+    fields(case_id = ?case_id, topic = ?topic)
+)]
+pub async fn reprocess_dead_jobs_by_case(
+    db: &DB,
+    case_id: &RecordId,
+    topic: Option<&str>,
+) -> anyhow::Result<Vec<Job>> {
+    let mut response = match topic {
+        Some(topic) => {
+            db.query(
+                "UPDATE job SET
+                    status = 'Queued',
+                    attempts = 0,
+                    worker_id = NONE,
+                    leased_until = NONE,
+                    available_at = time::now(),
+                    last_error = NONE,
+                    started_at = NONE,
+                    duration_ms = NONE,
+                    updated_at = time::now()
+                WHERE case_id = $case_id AND topic = $topic AND status = 'Dead'
+                RETURN AFTER",
+            )
+            .bind(object! {
+                case_id: case_id.clone(),
+                topic: topic,
+            })
+            .await
+        }
+        None => {
+            db.query(
+                "UPDATE job SET
+                    status = 'Queued',
+                    attempts = 0,
+                    worker_id = NONE,
+                    leased_until = NONE,
+                    available_at = time::now(),
+                    last_error = NONE,
+                    started_at = NONE,
+                    duration_ms = NONE,
+                    updated_at = time::now()
+                WHERE case_id = $case_id AND status = 'Dead'
+                RETURN AFTER",
+            )
+            .bind(object! { case_id: case_id.clone() })
+            .await
+        }
+    }
+    .context("failed to reprocess dead jobs by case")?;
+
+    let jobs: Vec<Job> = response.take(0)?;
+
+    for job in &jobs {
+        record_job_event(
+            db,
+            JobEventInput {
+                case_id: job.case_id.clone(),
+                job_id: job.id.clone(),
+                event: JobEventKind::Requeued,
+                payload: serde_json::Value::Null,
+            },
+        )
+        .await?;
+    }
+
+    Ok(jobs)
+}
+
 #[tracing::instrument(name = "jobs.recover_expired_leases", level = "debug", skip(db))]
 pub async fn recover_expired_leases(db: &DB) -> anyhow::Result<u64> {
     let mut response = db

@@ -339,6 +339,7 @@ async fn evidence_and_artifact_roundtrip() {
     assert_eq!(evidence.case_id, case_id);
     assert_eq!(evidence.hash_sha256, meada_core::ContentHash::from_bytes(b"hello").sha256);
     assert_eq!(evidence.status, ProcessingStatus::Stored);
+    assert!(evidence.root_evidence_id.is_none());
 
     let artifact = artifacts::create_artifact(
         &db,
@@ -366,6 +367,7 @@ async fn evidence_and_artifact_roundtrip() {
     assert!(matches!(&*artifact.value, ArtifactValue::Metadata { .. }));
     assert_eq!(artifact.artifact_key, "metadata:full");
     assert_eq!(artifact.case_id, case_id);
+    assert!(artifact.root_evidence_id.is_none());
     let listed = artifacts::list_artifacts_by_evidence(&db, &evidence.id)
         .await
         .unwrap();
@@ -444,12 +446,126 @@ async fn evidence_parent_roundtrip() {
     .unwrap();
 
     assert_eq!(child.parent_evidence_id, Some(parent.id.clone()));
+    assert!(parent.root_evidence_id.is_none());
+    assert_eq!(child.root_evidence_id, Some(parent.id.clone()));
 
     let fetched = evidences::get_evidence(&db, &child.id)
         .await
         .unwrap()
         .expect("child evidence");
     assert_eq!(fetched.parent_evidence_id, Some(parent.id));
+}
+
+#[tokio::test]
+async fn evidence_root_chain_roundtrip() {
+    let db = test_db().await;
+    let case_id = create_test_case(&db, "root-chain-case").await;
+
+    let source = sources::create_source(
+        &db,
+        CreateSourceInput {
+            case_id: case_id.clone(),
+            name: "root-chain".to_string(),
+            config: SourceConfig::Folder {
+                path: "/tmp".to_string(),
+                copy_blobs: false,
+            },
+            enabled: true,
+            schedule: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let root = evidences::create_evidence(
+        &db,
+        CreateEvidenceInput {
+            case_id: case_id.clone(),
+            parent_evidence_id: None,
+            source_id: source.id.clone(),
+            source_key: "archive.zip".to_string(),
+            hash: meada_core::ContentHash::from_bytes(b"archive"),
+            storage: None,
+            local_path: None,
+            mime_type: Some("application/zip".to_string()),
+            size: 7,
+            properties: serde_json::json!({}),
+            collected_at: Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let middle = evidences::create_evidence(
+        &db,
+        CreateEvidenceInput {
+            case_id: case_id.clone(),
+            parent_evidence_id: Some(root.id.clone()),
+            source_id: source.id.clone(),
+            source_key: "archive.zip::inner.pdf".to_string(),
+            hash: meada_core::ContentHash::from_bytes(b"pdf"),
+            storage: None,
+            local_path: None,
+            mime_type: Some("application/pdf".to_string()),
+            size: 3,
+            properties: serde_json::json!({}),
+            collected_at: Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let leaf = evidences::create_evidence(
+        &db,
+        CreateEvidenceInput {
+            case_id: case_id.clone(),
+            parent_evidence_id: Some(middle.id.clone()),
+            source_id: source.id.clone(),
+            source_key: "archive.zip::inner.pdf::text".to_string(),
+            hash: meada_core::ContentHash::from_bytes(b"txt"),
+            storage: None,
+            local_path: None,
+            mime_type: Some("text/plain".to_string()),
+            size: 3,
+            properties: serde_json::json!({}),
+            collected_at: Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert!(root.root_evidence_id.is_none());
+    assert_eq!(middle.root_evidence_id, Some(root.id.clone()));
+    assert_eq!(leaf.root_evidence_id, Some(root.id.clone()));
+
+    let tree = evidences::list_evidences_by_root(&db, &root.id).await.unwrap();
+    assert_eq!(tree.len(), 3);
+    assert!(tree.iter().any(|e| e.id == root.id));
+    assert!(tree.iter().any(|e| e.id == middle.id));
+    assert!(tree.iter().any(|e| e.id == leaf.id));
+
+    let artifact = artifacts::create_artifact(
+        &db,
+        CreateArtifactInput {
+            case_id: case_id.clone(),
+            evidence_id: leaf.id.clone(),
+            artifact_group: ArtifactGroup::new("TEXT"),
+            value: ArtifactValue::metadata(MetadataValue::default()),
+            properties: serde_json::json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(artifact.root_evidence_id, Some(root.id.clone()));
+
+    let artifacts = artifacts::list_artifacts_by_root_evidence(&db, &root.id)
+        .await
+        .unwrap();
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(artifacts[0].id, artifact.id);
 }
 
 #[tokio::test]
@@ -517,12 +633,12 @@ async fn entity_mention_relation_roundtrip() {
     .await
     .unwrap();
 
-    let evidence = evidences::create_evidence(
+    let root_evidence = evidences::create_evidence(
         &db,
         CreateEvidenceInput {
             case_id: case_id.clone(),
             parent_evidence_id: None,
-            source_id: source.id,
+            source_id: source.id.clone(),
             source_key: "doc.pdf".to_string(),
             hash: meada_core::ContentHash::from_bytes(b"pdf"),
             storage: None,
@@ -537,26 +653,47 @@ async fn entity_mention_relation_roundtrip() {
     .await
     .unwrap();
 
+    let derived_evidence = evidences::create_evidence(
+        &db,
+        CreateEvidenceInput {
+            case_id: case_id.clone(),
+            parent_evidence_id: Some(root_evidence.id.clone()),
+            source_id: source.id,
+            source_key: "doc.pdf/page-1.txt".to_string(),
+            hash: meada_core::ContentHash::from_bytes(b"page"),
+            storage: None,
+            local_path: None,
+            mime_type: Some("text/plain".to_string()),
+            size: 4,
+            properties: serde_json::json!({}),
+            collected_at: Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
     let mention = entities::create_mention(
         &db,
         CreateMentionInput {
             case_id: case_id.clone(),
             entity_id: person.id.clone(),
-            evidence_id: Some(evidence.id.clone()),
+            evidence_id: Some(derived_evidence.id.clone()),
             artifact_id: None,
-            span: TextSpan {
+            span: Some(TextSpan {
                 start: 0,
                 end: 5,
                 text: "Alice".to_string(),
-            },
-            confidence: 0.95,
+            }),
+            confidence: Some(0.95),
             extractor: "ner".to_string(),
         },
     )
     .await
     .unwrap();
 
-    assert_eq!(mention.span_text, "Alice");
+    assert_eq!(mention.span_text.as_deref(), Some("Alice"));
+    assert_eq!(mention.root_evidence_id, Some(root_evidence.id.clone()));
 
     let relation = entities::create_relation(
         &db,
@@ -565,7 +702,7 @@ async fn entity_mention_relation_roundtrip() {
             kind: RelationKind::PartyTo,
             from_id: person.id.clone(),
             to_id: document.id.clone(),
-            evidence_ids: vec![evidence.id.clone()],
+            evidence_ids: vec![derived_evidence.id.clone()],
             mention_ids: vec![mention.id.clone()],
             confidence: 0.9,
             review_status: ReviewStatus::Pending,
@@ -582,6 +719,91 @@ async fn entity_mention_relation_roundtrip() {
     let fetched_person: Option<meada_core::Person> =
         entities::get_entity(&db, &person.id).await.unwrap();
     assert!(fetched_person.is_some());
+}
+
+#[tokio::test]
+async fn mention_without_span_persists_optional_fields() {
+    let db = test_db().await;
+    let case_id = create_test_case(&db, "mention-optional").await;
+
+    let person = entities::create_person(
+        &db,
+        CreatePersonInput {
+            case_id: case_id.clone(),
+            name: "Bob".to_string(),
+            aliases: Vec::new(),
+            identifiers: serde_json::json!({}),
+            metadata: serde_json::json!({}),
+        },
+    )
+    .await
+    .unwrap();
+
+    let source = sources::create_source(
+        &db,
+        CreateSourceInput {
+            case_id: case_id.clone(),
+            name: "folder".to_string(),
+            config: SourceConfig::Folder {
+                path: "/tmp".to_string(),
+                copy_blobs: false,
+            },
+            enabled: true,
+            schedule: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let evidence = evidences::create_evidence(
+        &db,
+        CreateEvidenceInput {
+            case_id: case_id.clone(),
+            parent_evidence_id: None,
+            source_id: source.id,
+            source_key: "note.txt".to_string(),
+            hash: meada_core::ContentHash::from_bytes(b"note"),
+            storage: None,
+            local_path: None,
+            mime_type: Some("text/plain".to_string()),
+            size: 4,
+            properties: serde_json::json!({}),
+            collected_at: Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let mention = entities::create_mention(
+        &db,
+        CreateMentionInput {
+            case_id: case_id.clone(),
+            entity_id: person.id.clone(),
+            evidence_id: Some(evidence.id.clone()),
+            artifact_id: None,
+            span: None,
+            confidence: Some(0.82),
+            extractor: "llm".to_string(),
+        },
+    )
+    .await
+    .unwrap();
+
+    assert!(mention.span().is_none());
+    assert_eq!(mention.confidence, Some(0.82));
+
+    let exists = entities::mention_exists(
+        &db,
+        &case_id,
+        &evidence.id,
+        None,
+        None,
+        &person.id,
+    )
+    .await
+    .unwrap();
+    assert!(exists);
 }
 
 async fn create_loader_pagination_fixture(db: &DB) -> (RecordId, RecordId, meada_core::LoaderPagination) {

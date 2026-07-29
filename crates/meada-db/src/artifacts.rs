@@ -1,7 +1,7 @@
 use crate::DB;
 use crate::query::{take_one, take_option, take_vec};
 use anyhow::Context;
-use meada_core::{build_artifact_search_text, Artifact, ArtifactValueField, CreateArtifactInput};
+use meada_core::{Artifact, ArtifactValueField, CreateArtifactInput, build_artifact_search_text};
 use surrealdb::types::{RecordId, object};
 use uuid::Uuid;
 
@@ -28,6 +28,7 @@ pub async fn create_artifact(db: &DB, input: CreateArtifactInput) -> anyhow::Res
             "CREATE $id SET
                 case_id = $case_id,
                 evidence_id = $evidence_id,
+                root_evidence_id = $root_evidence_id,
                 artifact_group = $artifact_group,
                 artifact_key = $artifact_key,
                 value = $value,
@@ -39,6 +40,7 @@ pub async fn create_artifact(db: &DB, input: CreateArtifactInput) -> anyhow::Res
             id: id.clone(),
             case_id: input.case_id,
             evidence_id: input.evidence_id,
+            root_evidence_id: evidence.root_evidence_id,
             artifact_group: input.artifact_group.0.clone(),
             artifact_key: artifact_key,
             value: ArtifactValueField::from(input.value),
@@ -77,15 +79,29 @@ pub async fn list_artifacts_by_evidence(
 }
 
 #[tracing::instrument(skip(db))]
-pub async fn list_artifacts_by_case(
-    db: &DB,
-    case_id: &RecordId,
-) -> anyhow::Result<Vec<Artifact>> {
+pub async fn list_artifacts_by_case(db: &DB, case_id: &RecordId) -> anyhow::Result<Vec<Artifact>> {
     let mut response = db
         .query("SELECT * FROM artifact WHERE case_id = $case_id")
         .bind(object! { case_id: case_id.clone() })
         .await
         .context("failed to list artifacts by case")?;
+
+    take_vec(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn list_artifacts_by_root_evidence(
+    db: &DB,
+    root_id: &RecordId,
+) -> anyhow::Result<Vec<Artifact>> {
+    let mut response = db
+        .query(
+            "SELECT * FROM artifact
+             WHERE root_evidence_id = $root_id OR evidence_id = $root_id",
+        )
+        .bind(object! { root_id: root_id.clone() })
+        .await
+        .context("failed to list artifacts by root evidence")?;
 
     take_vec(&mut response)
 }

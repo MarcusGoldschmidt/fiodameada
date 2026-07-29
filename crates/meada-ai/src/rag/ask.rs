@@ -1,4 +1,4 @@
-use meada_core::{ChatMessageRole, RagAnswerView, RagCitationView, RetrieveResponse};
+use meada_core::{ChatMessageRole, LlmResult, RagAnswerView, RetrieveResponse};
 
 use crate::generation::{GenerationProvider, RagAnswer, RagCitation};
 use crate::util::record_id_key;
@@ -8,7 +8,8 @@ pub async fn build_ask_response(
     retrieve: &RetrieveResponse,
     generator: &dyn GenerationProvider,
 ) -> anyhow::Result<RagAnswerView> {
-    build_ask_response_with_blocks(query, retrieve, &[], generator).await
+    let result = build_ask_response_with_blocks(query, retrieve, &[], generator).await?;
+    Ok(result.value?)
 }
 
 pub async fn build_ask_response_with_blocks(
@@ -16,9 +17,12 @@ pub async fn build_ask_response_with_blocks(
     retrieve: &RetrieveResponse,
     extra_blocks: &[(String, String)],
     generator: &dyn GenerationProvider,
-) -> anyhow::Result<RagAnswerView> {
-    let answer = generate_answer(query, &[], retrieve, extra_blocks, generator).await?;
-    Ok(to_answer_view(answer))
+) -> anyhow::Result<LlmResult<RagAnswerView>> {
+    let result = generate_answer(query, &[], retrieve, extra_blocks, generator).await?;
+    Ok(LlmResult {
+        value: result.value.map(to_answer_view),
+        call: result.call,
+    })
 }
 
 pub async fn build_ask_response_with_history(
@@ -27,7 +31,7 @@ pub async fn build_ask_response_with_history(
     retrieve: &RetrieveResponse,
     extra_blocks: &[(String, String)],
     generator: &dyn GenerationProvider,
-) -> anyhow::Result<RagAnswer> {
+) -> anyhow::Result<LlmResult<RagAnswer>> {
     generate_answer(query, history, retrieve, extra_blocks, generator).await
 }
 
@@ -37,7 +41,7 @@ async fn generate_answer(
     retrieve: &RetrieveResponse,
     extra_blocks: &[(String, String)],
     generator: &dyn GenerationProvider,
-) -> anyhow::Result<RagAnswer> {
+) -> anyhow::Result<LlmResult<RagAnswer>> {
     let mut context_blocks: Vec<(String, String)> = retrieve
         .hits
         .iter()
@@ -45,11 +49,16 @@ async fn generate_answer(
         .collect();
     context_blocks.extend(extra_blocks.iter().cloned());
 
-    let mut answer = generator
+    let mut result = generator
         .ask_with_history(query, history, &context_blocks)
         .await?;
-    enrich_citations(&mut answer, retrieve);
-    Ok(answer)
+    if let Ok(ref mut answer) = result.value {
+        enrich_citations(answer, retrieve);
+        if let Some(call) = result.call.as_mut() {
+            call.parsed_output = serde_json::to_value(answer)?;
+        }
+    }
+    Ok(result)
 }
 
 pub fn to_answer_view(answer: RagAnswer) -> RagAnswerView {
@@ -58,7 +67,7 @@ pub fn to_answer_view(answer: RagAnswer) -> RagAnswerView {
         citations: answer
             .citations
             .into_iter()
-            .map(|c| RagCitationView {
+            .map(|c| meada_core::RagCitationView {
                 chunk_id: c.chunk_id,
                 evidence_id: c.evidence_id,
                 artifact_id: c.artifact_id,

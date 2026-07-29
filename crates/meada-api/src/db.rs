@@ -10,11 +10,15 @@ pub fn db_path(data_dir: &Path) -> PathBuf {
     data_dir.join("db")
 }
 
-pub async fn connect_db(data_dir: &Path) -> anyhow::Result<DB> {
-    validate_data_dir(data_dir).await?;
-    meada::db::connect(&DbConfig::filesystem(db_path(data_dir)).quiet_sync())
+pub async fn connect_db_config(config: &DbConfig) -> anyhow::Result<DB> {
+    meada::db::connect(&config.clone().quiet_sync())
         .await
         .context("failed to connect to database")
+}
+
+pub async fn connect_db(data_dir: &Path) -> anyhow::Result<DB> {
+    validate_data_dir(data_dir).await?;
+    connect_db_config(&DbConfig::filesystem(db_path(data_dir))).await
 }
 
 pub async fn validate_data_dir(data_dir: &Path) -> anyhow::Result<()> {

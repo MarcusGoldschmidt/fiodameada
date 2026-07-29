@@ -19,6 +19,7 @@ const statusStyles: Record<string, string> = {
   Cancelled: "bg-slate-500/20 text-slate-400",
   Claimed: "bg-cyan-500/20 text-cyan-300",
   RetryScheduled: "bg-orange-500/20 text-orange-300",
+  Requeued: "bg-orange-500/20 text-orange-300",
   LeaseExpired: "bg-amber-500/20 text-amber-300",
   running: "bg-cyan-500/20 text-cyan-300",
   completed: "bg-emerald-500/20 text-emerald-300",

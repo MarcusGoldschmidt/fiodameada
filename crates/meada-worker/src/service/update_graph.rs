@@ -1,6 +1,6 @@
 use meada_bus::Message;
-use meada_core::{RuntimeError, SkipReason, UpdateGraphPayload, UpsertGraphCommunityInput};
-use meada_db::graph_communities;
+use meada_core::{RuntimeError, SkipReason, UpdateGraphPayload, UpsertGraphCommunityInput, LlmCallContext, LlmCallKind, LlmTraceScope};
+use meada_db::{graph_communities, llm_calls::LlmCallLinks};
 use meada_graph::{detect_communities, summarize_community};
 use meada_telemetry::record_job_processed;
 use meada_ai::{resolve_embedding_provider, resolve_generation_provider};
@@ -9,6 +9,7 @@ use surrealdb::types::RecordId;
 use tracing::Instrument;
 
 use crate::context::WorkerContext;
+use crate::service::llm_calls::record_worker_llm_call;
 use crate::service::rag_config::get_rag_config;
 use crate::util::{job_status, parse_record_id, record_id_to_string};
 
@@ -24,7 +25,7 @@ pub async fn handle_update_graph(
         job.id = ?job_id,
         case_id = %payload.case_id,
     );
-    let result = handle_update_graph_inner(ctx, payload)
+    let result = handle_update_graph_inner(ctx, job_id.clone(), payload)
         .instrument(span)
         .await;
     record_job_processed(
@@ -38,6 +39,7 @@ pub async fn handle_update_graph(
 #[tracing::instrument(skip(ctx, payload))]
 async fn handle_update_graph_inner(
     ctx: &WorkerContext,
+    job_id: Option<RecordId>,
     payload: UpdateGraphPayload,
 ) -> Result<(), RuntimeError> {
     let case_id = parse_record_id(&payload.case_id).map_err(RuntimeError::from)?;
@@ -71,7 +73,7 @@ async fn handle_update_graph_inner(
     let embedder = resolve_embedding_provider(&rag_config.embedding);
 
     for community in communities {
-        let summary = summarize_community(
+        let summary_result = summarize_community(
             &ctx.db,
             &case_id,
             &community,
@@ -81,16 +83,19 @@ async fn handle_update_graph_inner(
         .await
         .map_err(RuntimeError::from)?;
 
-        let summary_embedding = embedder.embed_one(&summary).await.ok();
+        let summary_embedding = embedder
+            .embed_one(&summary_result.summary)
+            .await
+            .ok();
 
-        graph_communities::upsert_graph_community(
+        let community_record = graph_communities::upsert_graph_community(
             &ctx.db,
             UpsertGraphCommunityInput {
                 case_id: case_id.clone(),
                 label: community.label.clone(),
                 entity_ids: community.entity_ids.clone(),
                 relation_ids: community.relation_ids.clone(),
-                summary,
+                summary: summary_result.summary.clone(),
                 summary_embedding,
                 member_count: community.entity_ids.len() as i64,
                 metadata: serde_json::json!({}),
@@ -98,6 +103,26 @@ async fn handle_update_graph_inner(
         )
         .await
         .map_err(RuntimeError::from)?;
+
+        let mut trace = LlmTraceScope::new();
+        let _ = record_worker_llm_call(
+            ctx,
+            &mut trace,
+            summary_result.call,
+            LlmCallKind::CommunitySummary,
+            &case_id,
+            LlmCallContext {
+                seed_context: Some(summary_result.prompt),
+                ..Default::default()
+            },
+            LlmCallLinks {
+                job_id: job_id.clone(),
+                community_id: Some(community_record.id.clone()),
+                ..Default::default()
+            },
+            None,
+        )
+        .await?;
     }
 
     Ok(())

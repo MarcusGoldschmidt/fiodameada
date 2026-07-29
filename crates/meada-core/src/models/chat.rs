@@ -34,6 +34,8 @@ pub struct ChatMessageMetadata {
     pub citations: Vec<RagCitationView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tooling: Option<AskToolingView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_trace_id: Option<String>,
 }
 
 #[derive(SurrealValue, Debug, Clone)]

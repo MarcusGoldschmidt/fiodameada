@@ -57,6 +57,8 @@ impl From<&meada::db::search::SearchMatch> for SearchMatchView {
             field: value.field.clone(),
             snippet: value.snippet.clone(),
             artifact_id: value.artifact_id.clone(),
+            artifact_group: value.artifact_group.clone(),
+            artifact_key: value.artifact_key.clone(),
         }
     }
 }

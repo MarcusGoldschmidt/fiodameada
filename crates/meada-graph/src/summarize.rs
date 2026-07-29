@@ -1,11 +1,17 @@
 use meada_ai::GenerationProvider;
 use meada_core::{
-    Company, EntityRecord, GraphCommunitiesConfig, Organization, Person,
+    Company, EntityRecord, GraphCommunitiesConfig, LlmCallDraft, Organization, Person,
 };
 use meada_db::{DB, entities};
 use surrealdb::types::{RecordId, ToSql};
 
 use crate::community::Community;
+
+pub struct CommunitySummaryResult {
+    pub summary: String,
+    pub call: LlmCallDraft,
+    pub prompt: String,
+}
 
 pub async fn summarize_community(
     db: &DB,
@@ -13,7 +19,7 @@ pub async fn summarize_community(
     community: &Community,
     config: &GraphCommunitiesConfig,
     generator: &dyn GenerationProvider,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<CommunitySummaryResult> {
     let mut entity_lines = Vec::new();
     for entity_id in &community.entity_ids {
         if let Some(line) = describe_entity(db, entity_id).await? {
@@ -43,14 +49,23 @@ pub async fn summarize_community(
         relation_lines.join("\n")
     );
 
-    let answer = generator
+    let llm_result = generator
         .ask(
             "Summarize this community",
-            &[("community".to_string(), prompt)],
+            &[("community".to_string(), prompt.clone())],
         )
         .await?;
 
-    Ok(answer.answer)
+    let answer = llm_result.value?;
+    let call = llm_result
+        .call
+        .ok_or_else(|| anyhow::anyhow!("missing llm call draft"))?;
+
+    Ok(CommunitySummaryResult {
+        summary: answer.answer,
+        call,
+        prompt,
+    })
 }
 
 async fn describe_entity(

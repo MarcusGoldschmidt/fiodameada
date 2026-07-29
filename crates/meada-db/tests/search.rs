@@ -108,12 +108,14 @@ async fn search_finds_evidence_via_artifact_metadata() {
         .unwrap();
 
     assert!(!page.items.is_empty());
-    assert!(
-        page.items[0]
-            .matches
-            .iter()
-            .any(|m| m.field.contains("artifact"))
-    );
+    let artifact_match = page.items[0]
+        .matches
+        .iter()
+        .find(|m| m.field.contains("artifact"))
+        .expect("expected artifact match");
+    assert_eq!(artifact_match.artifact_group.as_deref(), Some("METADATA"));
+    assert_eq!(artifact_match.artifact_key.as_deref(), Some("metadata:full"));
+    assert!(artifact_match.artifact_id.is_some());
 }
 
 #[tokio::test]

@@ -1,6 +1,7 @@
-import { Navigate, Route, Routes, useParams } from "react-router-dom";
+import { Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { ArtifactDetailPage } from "./pages/ArtifactDetailPage";
+import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseStatusPage } from "./pages/CaseStatusPage";
 import { CasesPage } from "./pages/CasesPage";
 import { EvidenceDetailPage } from "./pages/EvidenceDetailPage";
@@ -27,13 +28,8 @@ export function App() {
         <Route path="evidences/:evidenceId" element={<EvidenceDetailPage />} />
         <Route path="jobs/:jobId" element={<JobDetailPage />} />
         <Route path="artifacts/:artifactId" element={<ArtifactDetailPage />} />
-        <Route path="cases/:caseId" element={<CaseRedirect />} />
+        <Route path="cases/:caseId" element={<CaseDetailPage />} />
       </Route>
     </Routes>
   );
-}
-
-function CaseRedirect() {
-  const { caseId } = useParams();
-  return <Navigate to={`/cases/${caseId}/status`} replace />;
 }

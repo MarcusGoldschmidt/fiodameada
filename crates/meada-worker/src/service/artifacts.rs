@@ -1,10 +1,11 @@
-use meada_core::{CreateArtifactInput, FatalReason, RuntimeError};
+use meada_core::{CreateArtifactInput, FatalReason, IndexEmbeddingsPayloadValue, RuntimeError};
 use meada_db::artifacts;
 use meada_extractor::{Artifact, ArtifactContent};
 use surrealdb::types::RecordId;
 
 use crate::context::WorkerContext;
-use crate::service::index_embeddings::{enqueue_index_embeddings, is_indexable_artifact};
+use crate::record_id_to_string;
+use crate::service::index_embeddings::enqueue_index_embeddings;
 use crate::service::rag_config::get_rag_config;
 
 #[tracing::instrument(skip(ctx, artifacts_list), fields(artifacts_count = artifacts_list.len()))]
@@ -47,10 +48,16 @@ pub async fn persist_artifacts(
                 .map_err(RuntimeError::from)?;
 
                 if rag_config.as_ref().is_some_and(|cfg| cfg.enabled) {
-                    if is_indexable_artifact(&artifact.value) {
-                        enqueue_index_embeddings(ctx, case_id, evidence_id, Some(&created.id))
-                            .await?;
-                    }
+                    enqueue_index_embeddings(
+                        ctx,
+                        case_id,
+                        IndexEmbeddingsPayloadValue::Artifact {
+                            case_id: record_id_to_string(case_id),
+                            evidence_id: record_id_to_string(&created.evidence_id),
+                            artifact_id: record_id_to_string(&created.id),
+                        },
+                    )
+                    .await?;
                 }
             }
             ArtifactContent::Inline { .. } | ArtifactContent::StoredTemp { .. } => {

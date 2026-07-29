@@ -2,13 +2,15 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
-use meada::core::{CreateCaseInput, CreateSourceInput, ExtractorsConfig, RagConfig, SourceConfig};
+use meada::core::{CreateCaseInput, CreateSourceInput, DatabaseConfig, ExtractorsConfig, RagConfig, SourceConfig};
 use serde::Deserialize;
 use surrealdb::types::RecordId;
 use tokio::fs;
 
 #[derive(Debug, Deserialize)]
 pub struct CaseFile {
+    #[serde(default)]
+    pub database: Option<DatabaseConfig>,
     pub case: CaseSpec,
     pub sources: Vec<SourceEntry>,
     #[serde(default)]
@@ -68,6 +70,7 @@ impl CaseFile {
             .with_context(|| format!("failed to parse YAML config: {}", path.display()))?;
 
         case_file.validate()?;
+        case_file.resolve_database_paths(path)?;
         case_file.resolve_paths(path)?;
         case_file.resolve_extractor_paths(path)?;
         case_file.validate_source_paths().await?;
@@ -147,6 +150,10 @@ impl CaseFile {
     }
 
     fn validate(&self) -> anyhow::Result<()> {
+        if let Some(database) = &self.database {
+            database.validate()?;
+        }
+
         if self.case.name.trim().is_empty() {
             bail!("case.name must not be empty");
         }
@@ -165,6 +172,13 @@ impl CaseFile {
             }
         }
 
+        Ok(())
+    }
+
+    fn resolve_database_paths(&mut self, config_path: &Path) -> anyhow::Result<()> {
+        if let Some(database) = self.database.as_mut() {
+            database.resolve_paths(config_path)?;
+        }
         Ok(())
     }
 
@@ -379,6 +393,57 @@ sources:
         assert_eq!(input.metadata["extractors"]["metadata"]["enabled"], false);
         assert_eq!(input.metadata["extractors"]["pdf"]["extract_images"], false);
         assert_eq!(input.metadata["extractors"]["regex"]["disabled_groups"][0], "bitcoin");
+    }
+
+    #[test]
+    fn parse_database_local_section() {
+        let yaml = r#"
+database:
+  kind: local
+  data_dir: ./fiodameada-db
+case:
+  name: test
+sources:
+  - name: main
+    kind: folder
+    path: /tmp/data
+"#;
+        let case_file: CaseFile = serde_yaml::from_str(yaml).unwrap();
+        assert!(matches!(
+            case_file.database,
+            Some(DatabaseConfig::Local {
+                data_dir: Some(path),
+                ..
+            }) if path == PathBuf::from("./fiodameada-db")
+        ));
+    }
+
+    #[test]
+    fn parse_database_remote_section() {
+        let yaml = r#"
+database:
+  kind: remote
+  url: ws://localhost:8000
+  username: root
+  password: meada
+  data_dir: ./fiodameada-db
+case:
+  name: test
+sources:
+  - name: main
+    kind: folder
+    path: /tmp/data
+"#;
+        let case_file: CaseFile = serde_yaml::from_str(yaml).unwrap();
+        assert!(matches!(
+            case_file.database,
+            Some(DatabaseConfig::Remote {
+                url,
+                username: Some(user),
+                password: Some(pass),
+                ..
+            }) if url == "ws://localhost:8000" && user == "root" && pass == "meada"
+        ));
     }
 
     #[test]

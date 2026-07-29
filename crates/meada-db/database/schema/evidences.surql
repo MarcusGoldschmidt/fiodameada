@@ -2,6 +2,7 @@ DEFINE TABLE evidence SCHEMAFULL;
 
 DEFINE FIELD case_id ON evidence TYPE record<case>;
 DEFINE FIELD parent_evidence_id ON evidence TYPE option<record<evidence>>;
+DEFINE FIELD root_evidence_id ON evidence TYPE option<record<evidence>>;
 DEFINE FIELD source_id ON evidence TYPE record<source>;
 DEFINE FIELD source_key ON evidence TYPE string;
 DEFINE FIELD hash_md5 ON evidence TYPE string;
@@ -26,4 +27,5 @@ DEFINE INDEX evidence_status ON evidence FIELDS status;
 DEFINE INDEX evidence_case ON evidence FIELDS case_id;
 DEFINE INDEX evidence_source ON evidence FIELDS source_id;
 DEFINE INDEX evidence_parent ON evidence FIELDS parent_evidence_id;
+DEFINE INDEX evidence_root ON evidence FIELDS root_evidence_id;
 DEFINE INDEX evidence_search ON evidence FIELDS search_text FULLTEXT ANALYZER meada_search BM25(1.2, 0.75) HIGHLIGHTS;

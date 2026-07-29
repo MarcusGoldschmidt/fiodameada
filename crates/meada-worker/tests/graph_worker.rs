@@ -112,12 +112,12 @@ async fn update_graph_builds_communities_with_summaries() {
             entity_id: person.id.clone(),
             evidence_id: Some(evidence.id.clone()),
             artifact_id: None,
-            span: meada::core::TextSpan {
+            span: Some(meada::core::TextSpan {
                 start: 0,
                 end: 5,
                 text: "Alice".to_string(),
-            },
-            confidence: 0.9,
+            }),
+            confidence: Some(0.9),
             extractor: "test".to_string(),
         },
     )

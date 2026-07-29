@@ -665,3 +665,131 @@ async fn duration_ms_set_on_terminal_states() {
         final_job.duration_ms
     );
 }
+
+#[tokio::test]
+async fn reprocess_dead_job_requeues_with_reset_attempts() {
+    let db = test_db().await;
+    let case_id = create_test_case(&db).await;
+
+    let job = jobs::enqueue_job(
+        &db,
+        EnqueueJobInput {
+            case_id: case_id.clone(),
+            topic: "reprocess.topic".to_string(),
+            kind: "reprocess.topic".to_string(),
+            payload: serde_json::json!({ "url": "https://example.com" }),
+            max_attempts: 5,
+        },
+    )
+    .await
+    .unwrap();
+
+    jobs::claim_next_job(&db, "reprocess.topic", "worker-1", Duration::from_secs(30))
+        .await
+        .unwrap()
+        .expect("claim");
+
+    jobs::dead_job(&db, &job.id, "fatal: not found: missing")
+        .await
+        .unwrap();
+
+    let reprocessed = jobs::reprocess_dead_job(&db, &job.id).await.unwrap();
+    assert_eq!(reprocessed.status, JobStatus::Queued);
+    assert_eq!(reprocessed.attempts, 0);
+    assert!(reprocessed.last_error.is_none());
+    assert!(reprocessed.worker_id.is_none());
+
+    let events = job_events::list_job_events(&db, &job.id).await.unwrap();
+    let kinds: Vec<_> = events.iter().map(|e| e.event.clone()).collect();
+    assert!(kinds.contains(&JobEventKind::Requeued));
+}
+
+#[tokio::test]
+async fn reprocess_dead_job_rejects_non_dead_status() {
+    let db = test_db().await;
+    let case_id = create_test_case(&db).await;
+
+    let job = jobs::enqueue_job(
+        &db,
+        EnqueueJobInput {
+            case_id,
+            topic: "completed.topic".to_string(),
+            kind: "completed.topic".to_string(),
+            payload: serde_json::json!({}),
+            max_attempts: 1,
+        },
+    )
+    .await
+    .unwrap();
+
+    jobs::claim_next_job(&db, "completed.topic", "worker-1", Duration::from_secs(30))
+        .await
+        .unwrap()
+        .expect("claim");
+    jobs::complete_job(&db, &job.id).await.unwrap();
+
+    let err = jobs::reprocess_dead_job(&db, &job.id)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("not dead"));
+}
+
+#[tokio::test]
+async fn reprocess_dead_jobs_by_case_only_requeues_dead() {
+    let db = test_db().await;
+    let case_id = create_test_case(&db).await;
+
+    async fn enqueue_and_dead(db: &DB, case_id: &RecordId, topic: &str) -> RecordId {
+        let job = jobs::enqueue_job(
+            db,
+            EnqueueJobInput {
+                case_id: case_id.clone(),
+                topic: topic.to_string(),
+                kind: topic.to_string(),
+                payload: serde_json::json!({}),
+                max_attempts: 3,
+            },
+        )
+        .await
+        .unwrap();
+        jobs::claim_next_job(db, topic, "worker-1", Duration::from_secs(30))
+            .await
+            .unwrap()
+            .expect("claim");
+        jobs::dead_job(db, &job.id, "fatal").await.unwrap();
+        job.id
+    }
+
+    let dead_a = enqueue_and_dead(&db, &case_id, "bulk.topic.a").await;
+    let dead_b = enqueue_and_dead(&db, &case_id, "bulk.topic.b").await;
+
+    let completed = jobs::enqueue_job(
+        &db,
+        EnqueueJobInput {
+            case_id: case_id.clone(),
+            topic: "bulk.topic.c".to_string(),
+            kind: "bulk.topic.c".to_string(),
+            payload: serde_json::json!({}),
+            max_attempts: 1,
+        },
+    )
+    .await
+    .unwrap();
+    jobs::claim_next_job(&db, "bulk.topic.c", "worker-1", Duration::from_secs(30))
+        .await
+        .unwrap()
+        .expect("claim");
+    jobs::complete_job(&db, &completed.id).await.unwrap();
+
+    let reprocessed = jobs::reprocess_dead_jobs_by_case(&db, &case_id, None)
+        .await
+        .unwrap();
+    assert_eq!(reprocessed.len(), 2);
+
+    let ids: Vec<_> = reprocessed.iter().map(|j| j.id.clone()).collect();
+    assert!(ids.contains(&dead_a));
+    assert!(ids.contains(&dead_b));
+
+    let still_completed = jobs::get_job(&db, &completed.id).await.unwrap().unwrap();
+    assert_eq!(still_completed.status, JobStatus::Completed);
+}

@@ -1,6 +1,5 @@
-use meada_core::{
-    Artifact, ArtifactValue, ChunkSourceKind, Evidence, extract_indexable_body_text,
-};
+use meada_core::{Artifact, ArtifactValue, ChunkSourceKind, Evidence, extract_indexable_body_text};
+use serde_json::json;
 
 #[derive(Debug, Clone)]
 pub struct IndexableSource {
@@ -78,7 +77,7 @@ fn artifact_source_kind(value: &ArtifactValue) -> ChunkSourceKind {
 
 fn artifact_text(value: &ArtifactValue) -> Option<String> {
     match value {
-        ArtifactValue::Metadata { .. } => None,
+        ArtifactValue::Metadata { data } => serde_json::to_string(&data.tags).ok(),
         ArtifactValue::RegexMatches { data } => {
             let mut parts = vec![data.group.clone()];
             for entry in &data.matches {
@@ -148,9 +147,7 @@ pub fn chunk_sources(
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use meada_core::{
-        ArtifactGroup, ArtifactValue, HtmlDocumentValue, OfficeDocumentValue,
-    };
+    use meada_core::{ArtifactGroup, ArtifactValue, HtmlDocumentValue, OfficeDocumentValue};
     use surrealdb::types::RecordId;
 
     use super::*;
@@ -177,6 +174,7 @@ mod tests {
             collected_at: Utc::now(),
             created_at: Utc::now(),
             updated_at: Utc::now(),
+            root_evidence_id: None,
         }
     }
 
@@ -206,6 +204,7 @@ mod tests {
             properties: serde_json::json!({}),
             search_text: None,
             created_at: Utc::now(),
+            root_evidence_id: None,
         };
         let sources = resolve_indexable_sources(&evidence, &[artifact], None, None, None);
         assert_eq!(sources.len(), 1);
@@ -226,6 +225,7 @@ mod tests {
             properties: serde_json::json!({}),
             search_text: None,
             created_at: Utc::now(),
+            root_evidence_id: None,
         };
         let sources = resolve_indexable_sources(&evidence, &[artifact], None, None, None);
         assert!(sources.is_empty());
@@ -249,6 +249,7 @@ mod tests {
             properties: serde_json::json!({}),
             search_text: None,
             created_at: Utc::now(),
+            root_evidence_id: None,
         };
         let sources = resolve_indexable_sources(&evidence, &[artifact], None, None, None);
         assert!(sources[0].text.contains("Landing"));

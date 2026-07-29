@@ -9,7 +9,17 @@ function formatDuration(ms: number | null | undefined): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-export function JobsTable({ jobs }: { jobs: JobView[] }) {
+export function JobsTable({
+  jobs,
+  onReprocess,
+  reprocessingId,
+}: {
+  jobs: JobView[];
+  onReprocess?: (jobId: string) => void;
+  reprocessingId?: string | null;
+}) {
+  const showActions = onReprocess != null;
+
   if (jobs.length === 0) {
     return (
       <p className="py-6 text-center text-sm text-slate-500">No jobs found</p>
@@ -28,6 +38,9 @@ export function JobsTable({ jobs }: { jobs: JobView[] }) {
             <th className="px-4 py-3 font-medium">Worker</th>
             <th className="px-4 py-3 font-medium">Created</th>
             <th className="px-4 py-3 font-medium">Duration</th>
+            {showActions && (
+              <th className="px-4 py-3 font-medium">Actions</th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -62,6 +75,20 @@ export function JobsTable({ jobs }: { jobs: JobView[] }) {
               <td className="px-4 py-3 tabular-nums text-slate-400">
                 {formatDuration(job.duration_ms)}
               </td>
+              {showActions && (
+                <td className="px-4 py-3">
+                  {String(job.status) === "Dead" && (
+                    <button
+                      type="button"
+                      onClick={() => onReprocess(job.id)}
+                      disabled={reprocessingId === job.id}
+                      className="rounded-lg border border-orange-500/40 px-2.5 py-1 text-xs text-orange-300 transition hover:bg-orange-500/10 disabled:opacity-40"
+                    >
+                      {reprocessingId === job.id ? "Reprocessing…" : "Reprocess"}
+                    </button>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -10,6 +10,8 @@ path = "src/main.rs"
 [dependencies]
 meada = { path = "../meada" }
 meada-api = { workspace = true }
+meada-core = { workspace = true }
+meada-db = { workspace = true }
 meada-server = { path = "../meada-server", features = ["embed-ui"] }
 meada-storage = { workspace = true }
 meada-worker = { workspace = true }

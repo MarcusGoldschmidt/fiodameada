@@ -238,12 +238,7 @@ impl ExtractorSession for FsExtractorSession {
         }
     }
 
-    fn event(
-        &mut self,
-        level: SessionEventLevel,
-        message: &str,
-        properties: serde_json::Value,
-    ) {
+    fn event(&mut self, level: SessionEventLevel, message: &str, properties: serde_json::Value) {
         self.events.record(level, message, properties);
     }
 }

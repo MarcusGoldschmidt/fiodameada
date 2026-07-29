@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { CaseView, JobDetailView } from "../api/types";
+import type { CaseView, JobDetailView, LlmCallView } from "../api/types";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { JsonBlock } from "../components/JsonBlock";
 import { JobEventsTimeline } from "../components/jobs/JobEventsTimeline";
+import { LlmCallsList } from "../components/llm/LlmCallsList";
 import { StatusBadge } from "../components/StatusBadge";
 import { topicLabel } from "../components/pipeline/format";
 
+const POLL_INTERVAL_MS = 2000;
+
 function formatTimestamp(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString();
+  if (iso) return new Date(iso).toLocaleString();
+  return "—";
 }
 
 function formatDuration(ms: number | null | undefined): string {
@@ -25,12 +28,23 @@ function payloadEvidenceId(payload: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
+function isActiveStatus(status: string): boolean {
+  return status === "Queued" || status === "Running" || status === "Retrying";
+}
+
 export function JobDetailPage() {
   const { jobId } = useParams();
   const [detail, setDetail] = useState<JobDetailView | null>(null);
   const [caseView, setCaseView] = useState<CaseView | null>(null);
+  const [llmCalls, setLlmCalls] = useState<LlmCallView[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reprocessing, setReprocessing] = useState(false);
+  const [reprocessError, setReprocessError] = useState<string | null>(null);
+
+  const shouldPollLlm =
+    detail?.status === "Running" || detail?.status === "Retrying";
+  const shouldPollDetail = detail != null && isActiveStatus(String(detail.status));
 
   useEffect(() => {
     if (!jobId) return;
@@ -44,6 +58,75 @@ export function JobDetailPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "failed"))
       .finally(() => setLoading(false));
   }, [jobId]);
+
+  useEffect(() => {
+    if (!jobId || !shouldPollDetail) return;
+
+    let cancelled = false;
+
+    const refresh = () => {
+      api
+        .getJob(jobId)
+        .then((jobData) => {
+          if (!cancelled) setDetail(jobData);
+        })
+        .catch(() => {});
+    };
+
+    const interval = window.setInterval(refresh, POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [jobId, shouldPollDetail]);
+
+  useEffect(() => {
+    if (!detail) return;
+
+    let cancelled = false;
+
+    const loadCalls = () => {
+      api
+        .listCaseLlmCalls(detail.case_id, {
+          job_id: detail.id,
+          summary: true,
+        })
+        .then((calls) => {
+          if (!cancelled) setLlmCalls(calls);
+        })
+        .catch(() => {
+          if (!cancelled) setLlmCalls([]);
+        });
+    };
+
+    loadCalls();
+
+    if (!shouldPollLlm) return () => {
+      cancelled = true;
+    };
+
+    const interval = window.setInterval(loadCalls, POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [detail?.id, detail?.case_id, shouldPollLlm]);
+
+  async function handleReprocess() {
+    if (!jobId) return;
+    setReprocessError(null);
+    setReprocessing(true);
+    try {
+      const updated = await api.reprocessJob(jobId);
+      setDetail(updated);
+    } catch (err) {
+      setReprocessError(
+        err instanceof Error ? err.message : "reprocess failed",
+      );
+    } finally {
+      setReprocessing(false);
+    }
+  }
 
   if (!jobId) return null;
   if (loading) return <p className="text-slate-400">Loading job…</p>;
@@ -59,7 +142,7 @@ export function JobDetailPage() {
           { label: "Cases", to: "/" },
           {
             label: caseView?.name ?? detail.case_id,
-            to: `/cases/${encodeURIComponent(detail.case_id)}/status`,
+            to: `/cases/${encodeURIComponent(detail.case_id)}`,
           },
           {
             label: "Jobs",
@@ -72,7 +155,21 @@ export function JobDetailPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold">{topicLabel(detail.topic)}</h1>
         <StatusBadge value={String(detail.status)} />
+        {detail.status === "Dead" && (
+          <button
+            type="button"
+            onClick={() => void handleReprocess()}
+            disabled={reprocessing}
+            className="rounded-lg border border-orange-500/40 px-3 py-1 text-sm text-orange-300 transition hover:bg-orange-500/10 disabled:opacity-40"
+          >
+            {reprocessing ? "Reprocessing…" : "Reprocess"}
+          </button>
+        )}
       </div>
+
+      {reprocessError && (
+        <p className="text-sm text-red-400">{reprocessError}</p>
+      )}
 
       <p className="font-mono text-sm text-slate-400">{detail.id}</p>
 
@@ -156,6 +253,13 @@ export function JobDetailPage() {
           </p>
         )}
         <JsonBlock value={detail.payload} />
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-sm font-medium uppercase tracking-wide text-slate-500">
+          LLM calls
+        </h2>
+        <LlmCallsList calls={llmCalls} />
       </section>
 
       <section>

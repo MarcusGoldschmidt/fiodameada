@@ -33,7 +33,7 @@ export function SourcesPage() {
           { label: "Cases", to: "/" },
           {
             label: caseView?.name ?? caseId,
-            to: `/cases/${encodeURIComponent(caseId)}/status`,
+            to: `/cases/${encodeURIComponent(caseId)}`,
           },
           { label: "Sources" },
         ]}

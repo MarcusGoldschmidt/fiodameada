@@ -4,3 +4,4 @@
 fiodameada-db/
 .DS_Store
 .env
+/docker

@@ -1,5 +1,7 @@
 use async_trait::async_trait;
-use meada_core::{ChatMessageRole, GenerationConfig};
+use meada_core::{ChatMessageRole, GenerationConfig, LlmResult};
+
+use crate::llm_audit::mock_draft;
 
 use super::{GenerationProvider, RagAnswer, RagCitation};
 
@@ -23,7 +25,7 @@ impl GenerationProvider for MockGenerationProvider {
         &self,
         query: &str,
         context_blocks: &[(String, String)],
-    ) -> anyhow::Result<RagAnswer> {
+    ) -> anyhow::Result<LlmResult<RagAnswer>> {
         self.ask_with_history(query, &[], context_blocks).await
     }
 
@@ -32,7 +34,7 @@ impl GenerationProvider for MockGenerationProvider {
         query: &str,
         history: &[(ChatMessageRole, String)],
         context_blocks: &[(String, String)],
-    ) -> anyhow::Result<RagAnswer> {
+    ) -> anyhow::Result<LlmResult<RagAnswer>> {
         let mut citations = Vec::new();
         let mut answer_parts = Vec::new();
 
@@ -63,7 +65,7 @@ impl GenerationProvider for MockGenerationProvider {
             answer_parts.join(" ")
         };
 
-        Ok(RagAnswer {
+        let value = RagAnswer {
             answer,
             citations,
             justification: format!(
@@ -72,6 +74,20 @@ impl GenerationProvider for MockGenerationProvider {
                 history.len(),
                 self.config.model
             ),
-        })
+        };
+
+        let prompt = format!(
+            "mock ask\nquery={query}\ncontext_blocks={}\nhistory_turns={}",
+            context_blocks.len(),
+            history.len()
+        );
+        let call = mock_draft(
+            "mock",
+            &self.config.model,
+            Some(self.config.temperature),
+            prompt,
+            serde_json::to_value(&value)?,
+        );
+        Ok(LlmResult::ok(value, call))
     }
 }

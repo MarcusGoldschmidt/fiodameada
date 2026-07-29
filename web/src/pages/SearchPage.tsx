@@ -35,11 +35,14 @@ function Snippet({ text }: { text: string }) {
   );
 }
 
+function formatArtifactLabel(group: string, key?: string | null): string {
+  if (key) return `${group} / ${key}`;
+  return group;
+}
+
 function SearchResultRow({ hit }: { hit: EvidenceSearchHitView }) {
   const { evidence, score, matches } = hit;
-  const snippets = matches
-    .map((match) => match.snippet)
-    .filter((snippet): snippet is string => Boolean(snippet));
+  const displayMatches = matches.slice(0, 2);
 
   return (
     <Link
@@ -62,8 +65,21 @@ function SearchResultRow({ hit }: { hit: EvidenceSearchHitView }) {
           </span>
         </div>
       </div>
-      {snippets.length > 0 ? (
-        snippets.slice(0, 2).map((snippet, index) => <Snippet key={index} text={snippet} />)
+      {displayMatches.length > 0 ? (
+        displayMatches.map((match, index) => (
+          <div key={index}>
+            {match.artifact_group && (
+              <p className="mt-2 text-xs font-medium text-amber-300/90">
+                Artefato: {formatArtifactLabel(match.artifact_group, match.artifact_key)}
+              </p>
+            )}
+            {match.snippet ? (
+              <Snippet text={match.snippet} />
+            ) : (
+              <p className="mt-2 text-sm text-slate-500">Match em {match.field}</p>
+            )}
+          </div>
+        ))
       ) : (
         matches.length > 0 && (
           <p className="mt-2 text-sm text-slate-500">
@@ -173,7 +189,7 @@ export function SearchPage() {
           {
             label: caseView?.name ?? "…",
             to: caseView
-              ? `/cases/${encodeURIComponent(caseId)}/status`
+              ? `/cases/${encodeURIComponent(caseId)}`
               : undefined,
           },
           { label: "Busca" },
@@ -186,7 +202,7 @@ export function SearchPage() {
           type="search"
           value={input}
           onChange={(event) => setInput(event.target.value)}
-          placeholder="Buscar evidências por texto, hash ou metadados…"
+          placeholder="Buscar evidências e artefatos por texto, hash ou metadados…"
           autoFocus
           className="w-full rounded-xl border border-slate-700 bg-slate-900/80 px-4 py-3 text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
         />
@@ -200,7 +216,7 @@ export function SearchPage() {
 
       {!loading && !error && debouncedQuery.length >= 2 && results.length === 0 && (
         <div className="rounded-xl border border-dashed border-slate-700 px-6 py-10 text-center text-slate-400">
-          Nenhuma evidência encontrada para &ldquo;{debouncedQuery}&rdquo;.
+          Nenhum resultado encontrado para &ldquo;{debouncedQuery}&rdquo;.
         </div>
       )}
 

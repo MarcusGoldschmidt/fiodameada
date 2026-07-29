@@ -54,9 +54,10 @@ pub struct MentionView {
     pub id: String,
     pub entity_id: String,
     pub evidence_id: Option<String>,
+    pub root_evidence_id: Option<String>,
     pub artifact_id: Option<String>,
-    pub span_text: String,
-    pub confidence: f64,
+    pub span_text: Option<String>,
+    pub confidence: Option<f64>,
     pub extractor: String,
 }
 

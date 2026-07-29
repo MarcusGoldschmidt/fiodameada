@@ -8,6 +8,7 @@ pub struct Evidence {
     pub id: RecordId,
     pub case_id: RecordId,
     pub parent_evidence_id: Option<RecordId>,
+    pub root_evidence_id: Option<RecordId>,
     pub source_id: RecordId,
     pub source_key: String,
     pub hash_md5: String,

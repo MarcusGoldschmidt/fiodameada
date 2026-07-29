@@ -13,6 +13,7 @@ pub enum JobEventKind {
     LeaseExpired,
     Dead,
     Skipped,
+    Requeued,
 }
 
 #[derive(SurrealValue, Debug, Clone)]

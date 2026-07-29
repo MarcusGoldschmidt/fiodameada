@@ -79,11 +79,22 @@ pub struct UpdateGraphPayload {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum IndexEmbeddingsPayloadValue {
+    Evidence {
+        case_id: String,
+        evidence_id: String,
+    },
+    Artifact {
+        case_id: String,
+        evidence_id: String,
+        artifact_id: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IndexEmbeddingsPayload {
     pub case_id: String,
-    pub evidence_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub artifact_id: Option<String>,
+    pub value: IndexEmbeddingsPayloadValue,
 }
 
 pub const KIND_FETCH_EVIDENCE: &str = "fetch_evidence";

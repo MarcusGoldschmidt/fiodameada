@@ -81,7 +81,7 @@ export function ToolingPanel({ tooling, caseId }: ToolingPanelProps) {
                   {hit.entity_ids?.map((entityId) => (
                     <a
                       key={entityId}
-                      href={`/cases/${encodeURIComponent(caseId)}/graph`}
+                      href={`/cases/${encodeURIComponent(caseId)}/graph?entity=${encodeURIComponent(entityId)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-violet-300 hover:underline"

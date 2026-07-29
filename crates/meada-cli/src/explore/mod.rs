@@ -8,11 +8,12 @@ use std::io::IsTerminal;
 use anyhow::bail;
 use clap::{Parser, Subcommand};
 use meada_api::{
-    connect_db, get_artifact, get_evidence_detail, get_job_detail, list_artifacts, list_cases,
+    connect_db_config, get_artifact, get_evidence_detail, get_job_detail, list_artifacts, list_cases,
     list_evidences, list_jobs, list_sources, parse_job_status, print_json, DEFAULT_DATA_DIR,
 };
 
 use crate::http::{self, HttpServeArgs};
+use crate::runtime_config::resolve_runtime_config;
 use crate::util::{should_emit_json, should_use_tui};
 
 #[derive(Parser)]
@@ -20,6 +21,10 @@ pub struct ExploreArgs {
     /// Directory with persisted `db/` and `blobs/` from `meada run` (default: `fiodameada-db`)
     #[arg(long, default_value = DEFAULT_DATA_DIR)]
     pub data_dir: PathBuf,
+
+    /// YAML file with optional `database:` section (overrides `--data-dir` when set)
+    #[arg(long)]
+    pub config: Option<PathBuf>,
 
     /// Disable interactive browser
     #[arg(long)]
@@ -55,6 +60,8 @@ pub enum ExploreCommands {
         #[arg(long)]
         parent: Option<String>,
         #[arg(long)]
+        root: Option<String>,
+        #[arg(long)]
         json: bool,
     },
     /// Show evidence detail
@@ -87,6 +94,8 @@ pub enum ExploreCommands {
         #[arg(long)]
         evidence: Option<String>,
         #[arg(long)]
+        root: Option<String>,
+        #[arg(long)]
         json: bool,
     },
     /// Show artifact detail
@@ -98,8 +107,9 @@ pub enum ExploreCommands {
 }
 
 pub async fn explore(args: ExploreArgs) -> anyhow::Result<()> {
-    let db = Arc::new(connect_db(&args.data_dir).await?);
-    let server = args.http.start(db.clone(), &args.data_dir).await?;
+    let runtime = resolve_runtime_config(args.data_dir.clone(), args.config.as_deref()).await?;
+    let db = Arc::new(connect_db_config(&runtime.db).await?);
+    let server = args.http.start(db.clone(), &runtime.data_dir).await?;
     let had_subcommand = args.command.is_some();
 
     let result = match args.command {
@@ -112,6 +122,7 @@ pub async fn explore(args: ExploreArgs) -> anyhow::Result<()> {
             case,
             source,
             parent,
+            root,
             json,
         }) => {
             evidences_handler(
@@ -119,6 +130,7 @@ pub async fn explore(args: ExploreArgs) -> anyhow::Result<()> {
                 case.as_deref(),
                 source.as_deref(),
                 parent.as_deref(),
+                root.as_deref(),
                 json,
             )
             .await
@@ -134,8 +146,16 @@ pub async fn explore(args: ExploreArgs) -> anyhow::Result<()> {
         Some(ExploreCommands::Artifacts {
             case,
             evidence,
+            root,
             json,
-        }) => artifacts_handler(&db, case.as_deref(), evidence.as_deref(), json).await,
+        }) => artifacts_handler(
+            &db,
+            case.as_deref(),
+            evidence.as_deref(),
+            root.as_deref(),
+            json,
+        )
+        .await,
         Some(ExploreCommands::Artifact { id, json }) => artifact_handler(&db, &id, json).await,
     };
 
@@ -198,12 +218,16 @@ async fn evidences_handler(
     case: Option<&str>,
     source: Option<&str>,
     parent: Option<&str>,
+    root: Option<&str>,
     explicit_json: bool,
 ) -> anyhow::Result<()> {
     if should_emit_json(explicit_json) {
-        print_json(&list_evidences(db, case, source, parent, false, None, None).await?)
+        print_json(&list_evidences(db, case, source, parent, root, false, None, None).await?)
     } else {
-        let evidences = if let Some(parent_id) = parent {
+        let evidences = if let Some(root_id) = root {
+            let root_id = meada_worker::parse_record_id(root_id)?;
+            meada::db::evidences::list_evidences_by_root(db, &root_id).await?
+        } else if let Some(parent_id) = parent {
             let parent_id = meada_worker::parse_record_id(parent_id)?;
             meada::db::evidences::list_evidences_by_parent(db, &parent_id).await?
         } else if let Some(source_id) = source {
@@ -213,7 +237,7 @@ async fn evidences_handler(
             let case_id = meada_worker::parse_record_id(case_id)?;
             meada::db::evidences::list_evidences_by_case(db, &case_id).await?
         } else {
-            bail!("evidences requires --case, --source, or --parent");
+            bail!("evidences requires --case, --source, --parent, or --root");
         };
         table::print_evidences(&evidences);
         Ok(())
@@ -276,19 +300,23 @@ async fn artifacts_handler(
     db: &meada::DB,
     case: Option<&str>,
     evidence: Option<&str>,
+    root: Option<&str>,
     explicit_json: bool,
 ) -> anyhow::Result<()> {
     if should_emit_json(explicit_json) {
-        print_json(&list_artifacts(db, case, evidence).await?)
+        print_json(&list_artifacts(db, case, evidence, root).await?)
     } else {
-        let artifacts = if let Some(evidence_id) = evidence {
+        let artifacts = if let Some(root_id) = root {
+            let root_id = meada_worker::parse_record_id(root_id)?;
+            meada::db::artifacts::list_artifacts_by_root_evidence(db, &root_id).await?
+        } else if let Some(evidence_id) = evidence {
             let evidence_id = meada_worker::parse_record_id(evidence_id)?;
             meada::db::artifacts::list_artifacts_by_evidence(db, &evidence_id).await?
         } else if let Some(case_id) = case {
             let case_id = meada_worker::parse_record_id(case_id)?;
             meada::db::artifacts::list_artifacts_by_case(db, &case_id).await?
         } else {
-            bail!("artifacts requires --case or --evidence");
+            bail!("artifacts requires --case, --evidence, or --root");
         };
         table::print_artifacts(&artifacts);
         Ok(())

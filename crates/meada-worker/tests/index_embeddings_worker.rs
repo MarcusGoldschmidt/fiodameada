@@ -6,10 +6,9 @@ use meada::core::{
     SourceConfig,
 };
 use meada::{BusConfig, DbConfig, MeadaConfig, StorageConfig, WorkerConfig};
+use meada_core::IndexEmbeddingsPayloadValue;
 use meada_db::chunks;
-use meada_worker::{
-    handle_index_embeddings, record_id_to_string, WorkerContext,
-};
+use meada_worker::{WorkerContext, handle_index_embeddings, record_id_to_string};
 
 #[tokio::test]
 async fn index_embeddings_creates_chunks_for_text_evidence() {
@@ -104,8 +103,10 @@ async fn index_embeddings_creates_chunks_for_text_evidence() {
         None,
         IndexEmbeddingsPayload {
             case_id: record_id_to_string(&case.id),
-            evidence_id: record_id_to_string(&evidence.id),
-            artifact_id: None,
+            value: IndexEmbeddingsPayloadValue::Evidence {
+                case_id: record_id_to_string(&case.id),
+                evidence_id: record_id_to_string(&evidence.id),
+            },
         },
     )
     .await

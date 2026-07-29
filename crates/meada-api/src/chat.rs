@@ -1,13 +1,14 @@
 use meada_core::{
     ChatMessage, ChatMessageMetadata, ChatMessageRole, ChatMessageView, ChatSendResponse,
-    RetrieveMode,
+    LlmCallKind, RetrieveMode,
 };
-use meada_db::{cases, chat_messages, DB};
+use meada_db::{cases, chat_messages, llm_calls::LlmCallLinks, DB};
 use meada_worker::record_id_to_string;
 use serde_json::json;
 use surrealdb::types::RecordId;
 
 use crate::graph::ask_case_for_chat;
+use crate::llm_calls::persist_api_llm_call;
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ChatSendRequest {
@@ -75,9 +76,10 @@ pub async fn send_chat_message(
     )
     .await?;
 
-    let metadata = ChatMessageMetadata {
+    let mut metadata = ChatMessageMetadata {
         citations: result.answer.citations.clone(),
         tooling: Some(result.tooling),
+        llm_trace_id: None,
     };
 
     let assistant_message = chat_messages::append_message(
@@ -89,9 +91,36 @@ pub async fn send_chat_message(
     )
     .await?;
 
+    let mut assistant_view = chat_message_to_view(assistant_message.clone());
+    if let (Some(call), Some(context)) = (result.llm_call, result.llm_context) {
+        let (trace_id, _) = persist_api_llm_call(
+            db,
+            case_id,
+            LlmCallKind::Chat,
+            call,
+            context,
+            LlmCallLinks {
+                chat_message_id: Some(assistant_message.id.clone()),
+                ..Default::default()
+            },
+            None,
+        )
+        .await?;
+        metadata.llm_trace_id = Some(trace_id.clone());
+        chat_messages::update_message_metadata(
+            db,
+            &assistant_message.id,
+            serde_json::to_value(&metadata)?,
+        )
+        .await?;
+        if let Some(meta) = assistant_view.metadata.as_mut() {
+            meta.llm_trace_id = Some(trace_id);
+        }
+    }
+
     Ok(ChatSendResponse {
         user_message: chat_message_to_view(user_message),
-        assistant_message: chat_message_to_view(assistant_message),
+        assistant_message: assistant_view,
     })
 }
 
@@ -114,7 +143,11 @@ fn chat_message_to_view(message: ChatMessage) -> ChatMessageView {
     } else {
         serde_json::from_value::<ChatMessageMetadata>(message.metadata.clone())
             .ok()
-            .filter(|meta| !meta.citations.is_empty() || meta.tooling.is_some())
+            .filter(|meta| {
+                !meta.citations.is_empty()
+                    || meta.tooling.is_some()
+                    || meta.llm_trace_id.is_some()
+            })
     };
 
     ChatMessageView {

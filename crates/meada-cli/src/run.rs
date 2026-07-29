@@ -5,12 +5,13 @@ use anyhow::{Context, bail};
 use clap::{ArgGroup, Parser};
 use meada::bus::SurrealBusConfig;
 use meada::core::{LoaderRunStatus, Source, StartLoaderRunPayload};
-use meada::{BusConfig, DbConfig, Meada, MeadaConfig, MessageBus, StorageConfig, WorkerConfig};
+use meada::{BusConfig, Meada, MeadaConfig, MessageBus, StorageConfig, WorkerConfig};
 use meada_worker::{StartLoaderRunMessage, record_id_to_string};
 use tokio::fs;
 
 use crate::case_file::CaseFile;
-use crate::config::{DEFAULT_CASE, DEFAULT_DATA_DIR, blobs_path, db_path};
+use crate::config::{DEFAULT_CASE, DEFAULT_DATA_DIR, blobs_path};
+use crate::runtime_config::{RuntimeConfig, resolve_runtime_config};
 use crate::http::HttpServeArgs;
 use crate::sync::{get_or_create_case, get_or_create_folder_source, get_or_create_source_by_name};
 use crate::tui::{
@@ -62,7 +63,8 @@ pub struct RunArgs {
 pub async fn run(args: RunArgs) -> anyhow::Result<()> {
     validate_args(&args).await?;
 
-    let meada = build_meada(&args.data_dir).await?;
+    let runtime = resolve_runtime_config(args.data_dir.clone(), args.config.as_deref()).await?;
+    let meada = build_meada(&runtime).await?;
 
     meada
         .register_workers(WorkerConfig::default())
@@ -72,12 +74,17 @@ pub async fn run(args: RunArgs) -> anyhow::Result<()> {
     let (case_name, case_id, sources_to_run, monitor_sources) = if let Some(folder) = &args.folder {
         run_folder_mode(&meada, &args, folder).await?
     } else {
-        run_config_mode(&meada, args.config.as_ref().expect("config required")).await?
+        let config_path = args.config.as_ref().expect("config required");
+        let case_file = CaseFile::load(config_path).await?;
+        run_config_mode(&meada, &case_file).await?
     };
 
     publish_loader_runs_if_missing(&meada, &case_id, &sources_to_run).await?;
 
-    let server = args.http.start(meada.db.clone(), &args.data_dir).await?;
+    let server = args
+        .http
+        .start(meada.db.clone(), &runtime.data_dir)
+        .await?;
 
     let use_tui = should_use_tui(args.no_tui);
     let keep_alive = should_keep_server_alive(args.no_tui, args.http.enabled());
@@ -182,15 +189,13 @@ async fn run_folder_mode(
 
 async fn run_config_mode(
     meada: &Meada,
-    config_path: &PathBuf,
+    case_file: &CaseFile,
 ) -> anyhow::Result<(
     String,
     surrealdb::types::RecordId,
     Vec<Source>,
     Vec<SourceMonitorInfo>,
 )> {
-    let case_file = CaseFile::load(config_path).await?;
-
     let case = get_or_create_case(&meada.db, case_file.case_input()).await?;
 
     let mut all_sources = Vec::new();
@@ -253,30 +258,18 @@ async fn validate_args(args: &RunArgs) -> anyhow::Result<()> {
         }
     }
 
-    ensure_data_dirs(&args.data_dir).await
-}
-
-async fn ensure_data_dirs(data_dir: &PathBuf) -> anyhow::Result<()> {
-    let db = db_path(data_dir);
-    fs::create_dir_all(&db)
-        .await
-        .with_context(|| format!("failed to create {}", db.display()))?;
-    let blobs = blobs_path(data_dir);
-    fs::create_dir_all(&blobs)
-        .await
-        .with_context(|| format!("failed to create {}", blobs.display()))?;
     Ok(())
 }
 
-async fn build_meada(data_dir: &PathBuf) -> anyhow::Result<Meada> {
+async fn build_meada(runtime: &RuntimeConfig) -> anyhow::Result<Meada> {
     MeadaConfig {
-        db: DbConfig::filesystem(db_path(data_dir)),
+        db: runtime.db.clone(),
         bus: BusConfig::surreal(SurrealBusConfig {
             poll_interval: Duration::from_millis(10),
             ..Default::default()
         }),
         storage: StorageConfig::Filesystem {
-            root: blobs_path(data_dir),
+            root: blobs_path(&runtime.data_dir),
         },
     }
     .build()

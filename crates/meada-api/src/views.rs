@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use meada::core::{
-    Artifact, Case, Chunk, Evidence, ExtractorRun, Job, JobEventKind, JobStatus, LoaderPagination,
-    LoaderPaginationStatus, Mention, ProcessingStatus, Relation, RelationView,
+    Artifact, Case, Chunk, Evidence, ExtractorRun, Job, JobEventKind, JobStatus, LlmTraceSummary,
+    LoaderPagination, LoaderPaginationStatus, Mention, ProcessingStatus, Relation, RelationView,
     SessionEventLevel, SessionEventRecord, Source,
 };
 use meada_worker::record_id_to_string;
@@ -30,6 +30,10 @@ pub struct SearchMatchView {
     pub snippet: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifact_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifact_group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifact_key: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -65,6 +69,7 @@ pub struct EvidenceView {
     pub id: String,
     pub case_id: String,
     pub parent_evidence_id: Option<String>,
+    pub root_evidence_id: Option<String>,
     pub source_id: String,
     pub source_key: String,
     pub mime_type: Option<String>,
@@ -87,6 +92,7 @@ pub struct EvidenceView {
 pub struct ArtifactView {
     pub id: String,
     pub evidence_id: String,
+    pub root_evidence_id: Option<String>,
     pub artifact_group: String,
     pub artifact_key: String,
     pub value: serde_json::Value,
@@ -175,6 +181,7 @@ pub struct JobDetailView {
     pub job: JobView,
     pub payload: serde_json::Value,
     pub events: Vec<JobEventView>,
+    pub llm_traces: Vec<LlmTraceSummary>,
 }
 
 #[derive(Serialize)]
@@ -197,10 +204,11 @@ pub struct EvidenceMentionView {
     pub entity_type: String,
     pub entity_display_name: String,
     pub artifact_id: Option<String>,
-    pub span_text: String,
-    pub span_start: u32,
-    pub span_end: u32,
-    pub confidence: f64,
+    pub root_evidence_id: Option<String>,
+    pub span_text: Option<String>,
+    pub span_start: Option<u32>,
+    pub span_end: Option<u32>,
+    pub confidence: Option<f64>,
     pub extractor: String,
 }
 
@@ -215,6 +223,7 @@ pub struct EvidenceDetailView {
     pub chunks: Vec<ChunkView>,
     pub mentions: Vec<EvidenceMentionView>,
     pub relations: Vec<RelationView>,
+    pub llm_traces: Vec<LlmTraceSummary>,
 }
 
 impl From<&Case> for CaseView {
@@ -253,6 +262,10 @@ impl From<&Evidence> for EvidenceView {
                 .parent_evidence_id
                 .as_ref()
                 .map(record_id_to_string),
+            root_evidence_id: evidence
+                .root_evidence_id
+                .as_ref()
+                .map(record_id_to_string),
             source_id: record_id_to_string(&evidence.source_id),
             source_key: evidence.source_key.clone(),
             mime_type: evidence.mime_type.clone(),
@@ -288,6 +301,10 @@ impl From<&Artifact> for ArtifactView {
         Self {
             id: record_id_to_string(&artifact.id),
             evidence_id: record_id_to_string(&artifact.evidence_id),
+            root_evidence_id: artifact
+                .root_evidence_id
+                .as_ref()
+                .map(record_id_to_string),
             artifact_group: artifact.artifact_group.as_str().to_string(),
             artifact_key: artifact.artifact_key.clone(),
             value: serde_json::to_value(&artifact.value.0).unwrap_or(serde_json::Value::Null),
@@ -373,11 +390,16 @@ impl From<&Job> for JobView {
     }
 }
 
-pub fn job_detail(job: &Job, events: Vec<meada::core::JobEvent>) -> JobDetailView {
+pub fn job_detail(
+    job: &Job,
+    events: Vec<meada::core::JobEvent>,
+    llm_traces: Vec<LlmTraceSummary>,
+) -> JobDetailView {
     JobDetailView {
         job: JobView::from(job),
         payload: job.payload.clone(),
         events: events.iter().map(JobEventView::from).collect(),
+        llm_traces,
     }
 }
 
@@ -451,6 +473,7 @@ pub fn evidence_detail(
     chunks: Vec<Chunk>,
     mentions: Vec<EvidenceMentionView>,
     relations: Vec<Relation>,
+    llm_traces: Vec<LlmTraceSummary>,
 ) -> EvidenceDetailView {
     EvidenceDetailView {
         evidence: EvidenceView::from(evidence),
@@ -461,6 +484,7 @@ pub fn evidence_detail(
         chunks: chunks.iter().map(ChunkView::from).collect(),
         mentions,
         relations: relations.iter().map(relation_view).collect(),
+        llm_traces,
     }
 }
 
@@ -472,6 +496,10 @@ pub fn mention_view(mention: &Mention, entity_type: &str, entity_display_name: &
         entity_display_name: entity_display_name.to_string(),
         artifact_id: mention
             .artifact_id
+            .as_ref()
+            .map(record_id_to_string),
+        root_evidence_id: mention
+            .root_evidence_id
             .as_ref()
             .map(record_id_to_string),
         span_text: mention.span_text.clone(),

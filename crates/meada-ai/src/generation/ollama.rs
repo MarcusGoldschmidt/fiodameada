@@ -1,6 +1,9 @@
 use async_trait::async_trait;
-use meada_core::{ChatMessageRole, GenerationConfig};
+use meada_core::{ChatMessageRole, GenerationConfig, LlmResult};
 use serde::Deserialize;
+use std::time::Instant;
+
+use crate::llm_audit::ollama_draft;
 
 use super::{GenerationProvider, RagAnswer};
 
@@ -60,7 +63,7 @@ impl GenerationProvider for OllamaGenerationProvider {
         &self,
         query: &str,
         context_blocks: &[(String, String)],
-    ) -> anyhow::Result<RagAnswer> {
+    ) -> anyhow::Result<LlmResult<RagAnswer>> {
         self.ask_with_history(query, &[], context_blocks).await
     }
 
@@ -69,14 +72,16 @@ impl GenerationProvider for OllamaGenerationProvider {
         query: &str,
         history: &[(ChatMessageRole, String)],
         context_blocks: &[(String, String)],
-    ) -> anyhow::Result<RagAnswer> {
+    ) -> anyhow::Result<LlmResult<RagAnswer>> {
+        let started = Instant::now();
+        let prompt = Self::build_prompt(query, history, context_blocks);
         let url = format!("{}/api/generate", self.config.base_url.trim_end_matches('/'));
-        let response = self
+        let response = match self
             .client
             .post(url)
             .json(&serde_json::json!({
                 "model": self.config.model,
-                "prompt": Self::build_prompt(query, history, context_blocks),
+                "prompt": prompt,
                 "stream": false,
                 "format": "json",
                 "options": {
@@ -84,14 +89,32 @@ impl GenerationProvider for OllamaGenerationProvider {
                 }
             }))
             .send()
-            .await?
-            .error_for_status()?;
-        let body: OllamaGenerateResponse = response.json().await?;
+            .await
+        {
+            Ok(response) => match response.error_for_status() {
+                Ok(response) => response,
+                Err(err) => return Ok(LlmResult::err(err.into(), None)),
+            },
+            Err(err) => return Ok(LlmResult::err(err.into(), None)),
+        };
+        let body: OllamaGenerateResponse = match response.json().await {
+            Ok(body) => body,
+            Err(err) => return Ok(LlmResult::err(err.into(), None)),
+        };
         let parsed: RagAnswer = serde_json::from_str(&body.response).unwrap_or(RagAnswer {
-            answer: body.response,
+            answer: body.response.clone(),
             citations: Vec::new(),
             justification: "Ollama returned unstructured output".to_string(),
         });
-        Ok(parsed)
+        let call = ollama_draft(
+            "ollama",
+            &self.config.model,
+            Some(self.config.temperature),
+            &prompt,
+            &body.response,
+            serde_json::to_value(&parsed)?,
+            started,
+        );
+        Ok(LlmResult::ok(parsed, call))
     }
 }

@@ -1,8 +1,8 @@
-use crate::DB;
 use crate::query::{take_one, take_option, take_vec};
+use crate::DB;
 use anyhow::Context;
 use meada_core::{build_evidence_search_text, CreateEvidenceInput, Evidence, ProcessingStatus};
-use surrealdb::types::{RecordId, object};
+use surrealdb::types::{object, RecordId};
 use uuid::Uuid;
 
 #[tracing::instrument(level = "debug", skip(db, input), fields(source_key = %input.source_key))]
@@ -23,6 +23,8 @@ pub async fn create_evidence(db: &DB, input: CreateEvidenceInput) -> anyhow::Res
         }
     }
 
+    let root_evidence_id = resolve_root_evidence_id(db, &input).await?;
+
     let id = RecordId::new("evidence", Uuid::new_v4().to_string());
     let search_text = build_evidence_search_text(
         &input.source_key,
@@ -36,6 +38,7 @@ pub async fn create_evidence(db: &DB, input: CreateEvidenceInput) -> anyhow::Res
             "CREATE $id SET
                 case_id = $case_id,
                 parent_evidence_id = $parent_evidence_id,
+                root_evidence_id = $root_evidence_id,
                 source_id = $source_id,
                 source_key = $source_key,
                 hash_md5 = $hash_md5,
@@ -58,6 +61,7 @@ pub async fn create_evidence(db: &DB, input: CreateEvidenceInput) -> anyhow::Res
             id: id.clone(),
             case_id: input.case_id,
             parent_evidence_id: input.parent_evidence_id,
+            root_evidence_id: root_evidence_id,
             source_id: input.source_id,
             source_key: input.source_key,
             hash_md5: input.hash.md5,
@@ -167,6 +171,24 @@ pub async fn list_evidences_by_parent(
     take_vec(&mut response)
 }
 
+#[tracing::instrument(skip(db), fields(root_id = ?root_id))]
+pub async fn list_evidences_by_root(
+    db: &DB,
+    root_id: &RecordId,
+) -> anyhow::Result<Vec<Evidence>> {
+    let mut response = db
+        .query(
+            "SELECT * FROM evidence
+             WHERE root_evidence_id = $root_id OR id = $root_id
+             ORDER BY source_key ASC",
+        )
+        .bind(object! { root_id: root_id.clone() })
+        .await
+        .context("failed to list evidences by root")?;
+
+    take_vec(&mut response)
+}
+
 #[tracing::instrument(skip(db), fields(source_id = ?source_id))]
 pub async fn list_root_evidences_by_source(
     db: &DB,
@@ -258,4 +280,35 @@ pub async fn update_evidence_status(
         .context("failed to update evidence status")?;
 
     take_one(&mut response, "evidence status update returned no record")
+}
+
+async fn resolve_root_evidence_id(
+    db: &DB,
+    input: &CreateEvidenceInput,
+) -> anyhow::Result<Option<RecordId>> {
+    let Some(parent_id) = input.parent_evidence_id.as_ref() else {
+        return Ok(None);
+    };
+
+    let parent = get_evidence(db, parent_id)
+        .await?
+        .context("parent evidence not found")?;
+
+    let root = if parent.parent_evidence_id.is_none() {
+        parent_id.clone()
+    } else {
+        parent
+            .root_evidence_id
+            .clone()
+            .context("parent derived evidence missing root_evidence_id")?
+    };
+
+    let root_evidence = get_evidence(db, &root)
+        .await?
+        .context("root evidence not found")?;
+    if root_evidence.case_id != input.case_id {
+        anyhow::bail!("root evidence does not belong to case");
+    }
+
+    Ok(Some(root))
 }

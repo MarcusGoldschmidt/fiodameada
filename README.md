@@ -20,7 +20,7 @@ O sistema deve permitir:
 
 ## Arquitetura base
 
-A stack principal do projeto será:
+A stack principal do projeto:
 
 * **Rust** como linguagem principal;
 * **Tokio** como runtime assíncrono;
@@ -30,13 +30,15 @@ A stack principal do projeto será:
 * **workers internos** para execução concorrente;
 * **runtime próprio de jobs** para controle de estado, retry, backoff e recuperação.
 
+Documentação da pipeline: [docs/pipeline.md](docs/pipeline.md).
+
 ## Papel de cada componente
 
 ### SurrealDB
 
-O SurrealDB será a fonte de verdade do sistema.
+O SurrealDB é a fonte de verdade do sistema.
 
-Ele armazenará:
+Ele armazena:
 
 * fontes configuradas;
 * loaders;
@@ -52,9 +54,9 @@ Ele armazenará:
 
 ### Iggy
 
-O Iggy será usado como camada de mensageria.
+O Iggy é usado como camada de mensageria.
 
-Ele não deve armazenar o estado completo dos jobs. O Iggy transporta mensagens pequenas contendo referências, como `job_id`, `kind` e metadados mínimos.
+Ele não armazena o estado completo dos jobs. O Iggy transporta mensagens pequenas contendo referências, como `job_id`, `kind` e metadados mínimos.
 
 O estado real do job fica no SurrealDB.
 
@@ -83,15 +85,13 @@ O fluxo geral é:
 ```txt
 Loader
   -> descobre evidência
-  -> cria job no SurrealDB
-  -> publica job_id no Iggy
-  -> worker consome mensagem
-  -> worker faz claim do job no SurrealDB
-  -> processa evidência
-  -> salva artefatos
-  -> cria próximos jobs
-  -> atualiza entidades, relações e grafo
+  -> dispatch_evidence -> run_extractor (primary + heavy extractors)
+  -> artefatos / evidências derivadas
+  -> index_embeddings (RAG)
+  -> extract_entities -> extract_relations -> update_graph
 ```
+
+Detalhes: [docs/pipeline.md](docs/pipeline.md) e [docs/jobs.md](docs/jobs.md).
 
 ## Tipos principais
 
@@ -152,13 +152,16 @@ where
 
 ## Exemplos de jobs
 
-* `FetchEvidenceJob`
-* `ExtractTextJob`
-* `RunOcrJob`
-* `ExtractEntitiesJob`
-* `ExtractRelationsJob`
-* `UpdateGraphJob`
-* `ReviewRelationJob`
+Jobs ativos na pipeline (consumers registrados):
+
+* `start_loader_run` — inicia coleta de uma source
+* `load_pagination` — paginação recursiva do loader
+* `dispatch_evidence` — roteia MIME → extractors
+* `run_extractor` — executa um extractor (primary, ocr, html, …)
+* `index_embeddings` — chunking + embeddings (RAG)
+* `extract_entities` / `extract_relations` / `update_graph` — GraphRAG
+
+Payloads legados sem consumer: `fetch_evidence`, `store_evidence`, `extract_text`, `run_ocr`.
 
 ## Loaders
 
@@ -220,7 +223,7 @@ Exemplos:
 
 ## Entidades e relações
 
-O sistema deve extrair entidades e montar relações entre elas.
+O sistema extrai entidades e monta relações entre elas via GraphRAG (LLM mock/ollama).
 
 Exemplos de entidades:
 
@@ -249,7 +252,7 @@ Toda relação deve ter evidência associada.
 
 ## LLM
 
-A LLM será usada para sugerir relações, classificar documentos e interpretar trechos complexos.
+A LLM é usada para sugerir relações, classificar documentos e interpretar trechos complexos.
 
 A LLM não é fonte da verdade.
 
@@ -264,7 +267,7 @@ Ela deve retornar candidatos estruturados, sempre com:
 
 ## Runtime de jobs
 
-O runtime próprio do projeto deve controlar:
+O runtime do projeto controla:
 
 * criação de jobs;
 * publicação no Iggy;
@@ -278,29 +281,44 @@ O runtime próprio do projeto deve controlar:
 * idempotência;
 * encadeamento entre jobs.
 
-## Estrutura inicial em Rust
+## Estrutura do workspace
 
 ```txt
 fiodameada/
 ├── crates/
-│   ├── meada-cli/
-│   ├── meada-server/
-│   ├── meada-core/
-│   ├── meada-runtime/
-│   ├── meada-bus/
-│   ├── meada-db/
-│   ├── meada-storage/
-│   ├── meada-loaders/
-│   ├── meada-extractors/
-│   ├── meada-ocr/
-│   ├── meada-ai/
-│   ├── meada-graph/
-│   └── meada-api/
+│   ├── meada/              # Facade
+│   ├── meada-core/         # Modelos, payloads, config
+│   ├── meada-db/           # SurrealDB
+│   ├── meada-bus/          # MessageBus (Memory / Iggy / Surreal)
+│   ├── meada-storage/      # Blob storage
+│   ├── meada-loader/       # Trait Loader
+│   ├── meada-extractor/    # Trait Extractor
+│   ├── meada-worker/       # Job consumers (pipeline)
+│   ├── meada-cli/          # CLI — meada run
+│   ├── meada-server/       # API HTTP + UI + MCP
+│   ├── meada-api/          # Handlers da API
+│   ├── meada-ai/           # RAG (chunking, embeddings, retrieve/ask)
+│   ├── meada-graph/        # GraphRAG
+│   ├── meada-mcp/          # MCP server
+│   ├── meada-runtime/      # Runtime Deno/JS
+│   ├── loaders/
+│   │   ├── folder-loader/
+│   │   └── runtime-loader/
+│   └── extractors/
+│       ├── primary-extractor/
+│       ├── metadata-extractor/
+│       ├── archive-extractor/
+│       ├── pdf-extractor/
+│       ├── regex-extractor/
+│       ├── ocr-extractor/
+│       ├── html-extractor/
+│       ├── spreadsheet-extractor/
+│       ├── office-extractor/
+│       └── transcription-extractor/
 │
-├── web/
-├── configs/
-├── examples/
-├── docs/
+├── web/                    # Frontend React
+├── configs/                # Case YAML de exemplo
+├── docs/                   # Documentação técnica
 └── README.md
 ```
 

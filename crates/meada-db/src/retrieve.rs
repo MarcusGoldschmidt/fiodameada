@@ -1,7 +1,7 @@
 use crate::DB;
 use crate::query::take_vec;
 use anyhow::Context;
-use meada_core::{Chunk, RetrievedChunkHit, RetrieveFilters};
+use meada_core::{Chunk, RetrieveFilters, RetrievedChunkHit};
 use surrealdb::types::{RecordId, SurrealValue, ToSql, object};
 
 fn filter_clause(filters: &RetrieveFilters) -> String {
@@ -164,8 +164,8 @@ pub async fn search_chunks_semantic(
 ) -> anyhow::Result<Vec<RetrievedChunkHit>> {
     let filter_sql = filter_clause(filters);
     let sql = format!(
-        "SELECT *, vector::distance::cosine(embedding, $query_embedding) AS score FROM chunk
-         WHERE case_id = $case_id AND embedding != NONE{filter_sql}
+        "SELECT *, vector::distance::knn() AS score FROM chunk
+         WHERE case_id = $case_id AND embedding <|{top_k}, COSINE|> $query_embedding {filter_sql}
          ORDER BY score ASC
          LIMIT $top_k"
     );
@@ -189,10 +189,7 @@ pub async fn search_chunks_semantic(
         .context("failed semantic chunk search")?;
 
     let rows: Vec<ScoredChunk> = take_vec(&mut response)?;
-    let scores: Vec<f64> = rows
-        .iter()
-        .map(|row| 1.0 / (1.0 + row.score))
-        .collect();
+    let scores: Vec<f64> = rows.iter().map(|row| 1.0 / (1.0 + row.score)).collect();
     let chunks: Vec<Chunk> = rows.into_iter().map(ScoredChunk::into_chunk).collect();
     let source_keys = load_source_keys(db, &chunks).await?;
     Ok(to_hits(chunks, scores, &source_keys))

@@ -1,14 +1,17 @@
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use http_body_util::BodyExt;
 use meada::DB;
 use meada_core::{
-    ChunkSourceKind, ContentHash, CreateCaseInput, CreateChunkInput, CreateEvidenceInput,
-    CreateMentionInput, CreatePersonInput, CreateRelationInput, CreateSourceInput,
-    EnqueueJobInput, ExtractorKind, Pagination, PaginationKind, RelationKind, ReviewStatus,
-    SessionEventInput, SessionEventLevel, SourceConfig, StartLoaderRunInput, StorageRef,
-    TextSpan, UpsertChunksInput, UpsertExtractorRunInput, UpsertLoaderPaginationInput,
+    ArtifactGroup, ArtifactValue, ChunkSourceKind, ContentHash, CreateArtifactInput,
+    CreateCaseInput, CreateChunkInput, CreateEvidenceInput, CreateMentionInput, CreatePersonInput,
+    CreateRelationInput, CreateSourceInput, EnqueueJobInput, ExtractorKind,
+    MetadataTagEntry, MetadataValue, Pagination, PaginationKind, RelationKind, ReviewStatus,
+    SessionEventInput, SessionEventLevel, SourceConfig, StartLoaderRunInput, StorageRef, TextSpan,
+    UpsertChunksInput, UpsertExtractorRunInput, UpsertLoaderPaginationInput,
 };
 use meada_db::{DbConfig, connect};
 use meada_server::app;
@@ -205,7 +208,7 @@ async fn api_cases_and_status() {
     assert_eq!(response.status(), 200);
 }
 
-async fn seed_evidence_with_graph_data(db: &DB) -> String {
+async fn seed_evidence_with_graph_data(db: &DB) -> (String, String) {
     let case = meada_db::cases::create_case(
         db,
         CreateCaseInput {
@@ -230,16 +233,36 @@ async fn seed_evidence_with_graph_data(db: &DB) -> String {
     .await
     .unwrap();
 
-    let evidence = meada_db::evidences::create_evidence(
+    let root_evidence = meada_db::evidences::create_evidence(
         db,
         CreateEvidenceInput {
             case_id: case.id.clone(),
             parent_evidence_id: None,
-            source_id: source.id,
+            source_id: source.id.clone(),
             source_key: "report.txt".to_string(),
             hash: ContentHash::from_bytes(b"report body"),
             storage: None,
             local_path: Some("/tmp/report.txt".to_string()),
+            mime_type: Some("text/plain".to_string()),
+            size: 12,
+            properties: json!({}),
+            collected_at: chrono::Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let evidence = meada_db::evidences::create_evidence(
+        db,
+        CreateEvidenceInput {
+            case_id: case.id.clone(),
+            parent_evidence_id: Some(root_evidence.id.clone()),
+            source_id: source.id,
+            source_key: "report.txt/extracted.txt".to_string(),
+            hash: ContentHash::from_bytes(b"extracted body"),
+            storage: None,
+            local_path: Some("/tmp/report-extracted.txt".to_string()),
             mime_type: Some("text/plain".to_string()),
             size: 12,
             properties: json!({}),
@@ -294,12 +317,12 @@ async fn seed_evidence_with_graph_data(db: &DB) -> String {
             entity_id: person.id.clone(),
             evidence_id: Some(evidence.id.clone()),
             artifact_id: None,
-            span: TextSpan {
+            span: Some(TextSpan {
                 start: 0,
                 end: 5,
                 text: "Alice".to_string(),
-            },
-            confidence: 0.95,
+            }),
+            confidence: Some(0.95),
             extractor: "mock".to_string(),
         },
     )
@@ -324,14 +347,17 @@ async fn seed_evidence_with_graph_data(db: &DB) -> String {
     .await
     .unwrap();
 
-    record_id_to_string(&evidence.id)
+    (
+        record_id_to_string(&evidence.id),
+        record_id_to_string(&root_evidence.id),
+    )
 }
 
 #[tokio::test]
 async fn api_evidence_detail_includes_chunks_mentions_relations() {
     let db = test_db().await;
     let storage = test_storage();
-    let evidence_id = seed_evidence_with_graph_data(&db).await;
+    let (evidence_id, root_evidence_id) = seed_evidence_with_graph_data(&db).await;
     let router = app(db, storage, true);
 
     let response = router
@@ -356,6 +382,10 @@ async fn api_evidence_detail_includes_chunks_mentions_relations() {
     assert_eq!(detail["mentions"].as_array().unwrap().len(), 1);
     assert_eq!(detail["mentions"][0]["entity_display_name"], "Alice");
     assert_eq!(detail["mentions"][0]["span_text"], "Alice");
+    assert_eq!(
+        detail["mentions"][0]["root_evidence_id"].as_str(),
+        Some(root_evidence_id.as_str())
+    );
 
     assert_eq!(detail["relations"].as_array().unwrap().len(), 1);
     assert_eq!(detail["relations"][0]["kind"], "Mentions");
@@ -512,6 +542,99 @@ async fn api_evidences_roots_only() {
     let evidences: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
     assert_eq!(evidences.len(), 1);
     assert_eq!(evidences[0]["source_key"], "parent.txt");
+}
+
+#[tokio::test]
+async fn api_evidences_by_root() {
+    let db = test_db().await;
+    let storage = test_storage();
+
+    let case = meada_db::cases::create_case(
+        &db,
+        CreateCaseInput {
+            name: "root-filter-test".to_string(),
+            description: None,
+            metadata: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+
+    let source = meada_db::sources::create_source(
+        &db,
+        CreateSourceInput {
+            case_id: case.id.clone(),
+            name: "folder".to_string(),
+            config: SourceConfig::folder("/tmp"),
+            enabled: true,
+            schedule: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let root = meada_db::evidences::create_evidence(
+        &db,
+        CreateEvidenceInput {
+            case_id: case.id.clone(),
+            parent_evidence_id: None,
+            source_id: source.id.clone(),
+            source_key: "archive.zip".to_string(),
+            hash: ContentHash::from_bytes(b"archive"),
+            storage: None,
+            local_path: None,
+            mime_type: None,
+            size: 7,
+            properties: json!({}),
+            collected_at: chrono::Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    meada_db::evidences::create_evidence(
+        &db,
+        CreateEvidenceInput {
+            case_id: case.id.clone(),
+            parent_evidence_id: Some(root.id.clone()),
+            source_id: source.id.clone(),
+            source_key: "archive.zip::inner.txt".to_string(),
+            hash: ContentHash::from_bytes(b"inner"),
+            storage: None,
+            local_path: None,
+            mime_type: None,
+            size: 5,
+            properties: json!({}),
+            collected_at: chrono::Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let root_id = record_id_to_string(&root.id);
+    let router = app(db, storage, true);
+
+    let response = router
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(format!("/api/v1/evidences?root_evidence_id={root_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 200);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let evidences: Vec<serde_json::Value> = serde_json::from_slice(&body).unwrap();
+    assert_eq!(evidences.len(), 2);
+    assert!(evidences.iter().any(|e| e["source_key"] == "archive.zip"));
+    assert!(evidences.iter().any(|e| e["source_key"] == "archive.zip::inner.txt"));
+    assert!(evidences
+        .iter()
+        .all(|e| e["root_evidence_id"].is_null() || e["root_evidence_id"] == root_id));
 }
 
 #[tokio::test]
@@ -681,6 +804,112 @@ async fn search_endpoint_returns_scored_evidences() {
             .unwrap()
             .contains("annual-summary")
     );
+}
+
+#[tokio::test]
+async fn search_endpoint_returns_artifact_match_metadata() {
+    let db = test_db().await;
+    let storage = test_storage();
+
+    let case = meada_db::cases::create_case(
+        &db,
+        CreateCaseInput {
+            name: "search-artifact-api-test".to_string(),
+            description: None,
+            metadata: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+
+    let source = meada_db::sources::create_source(
+        &db,
+        CreateSourceInput {
+            case_id: case.id.clone(),
+            name: "folder".to_string(),
+            config: SourceConfig::folder("/tmp"),
+            enabled: true,
+            schedule: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let evidence = meada_db::evidences::create_evidence(
+        &db,
+        CreateEvidenceInput {
+            case_id: case.id.clone(),
+            parent_evidence_id: None,
+            source_id: source.id,
+            source_key: "contracts/agreement.pdf".to_string(),
+            hash: ContentHash::from_bytes(b"contract-body"),
+            storage: None,
+            local_path: None,
+            mime_type: Some("application/pdf".to_string()),
+            size: 1024,
+            properties: json!({ "department": "legal" }),
+            collected_at: chrono::Utc::now(),
+            body_text: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let mut tags = HashMap::new();
+    tags.insert(
+        "Author".to_string(),
+        MetadataTagEntry {
+            value: "Jane Doe".to_string(),
+            group: "EXIF".to_string(),
+        },
+    );
+
+    meada_db::artifacts::create_artifact(
+        &db,
+        CreateArtifactInput {
+            case_id: case.id.clone(),
+            evidence_id: evidence.id,
+            artifact_group: ArtifactGroup::new("METADATA"),
+            value: ArtifactValue::metadata(MetadataValue { tags }),
+            properties: json!({ "extractor": "metadata" }),
+        },
+    )
+    .await
+    .unwrap();
+
+    let case_id = record_id_to_string(&case.id);
+
+    let response = app(db, storage, true)
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(format!(
+                    "/api/v1/search?case_id={case_id}&q=Jane&limit=10&offset=0"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 200);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(page["total"].as_u64().unwrap_or(0) >= 1);
+
+    let artifact_match = page["items"][0]["matches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| {
+            m["field"]
+                .as_str()
+                .is_some_and(|field| field.contains("artifact"))
+        })
+        .expect("expected artifact match in response");
+
+    assert_eq!(artifact_match["artifact_group"].as_str(), Some("METADATA"));
+    assert_eq!(artifact_match["artifact_key"].as_str(), Some("metadata:full"));
+    assert!(artifact_match["artifact_id"].as_str().is_some());
 }
 
 #[tokio::test]
@@ -860,4 +1089,70 @@ async fn extractor_run_detail_returns_session_events() {
     assert_eq!(detail["extractor_kind"], "metadata");
     assert_eq!(detail["events"][0]["message"], "partial metadata");
     assert_eq!(detail["events"][0]["properties"]["field"], "Author");
+}
+
+#[tokio::test]
+async fn reprocess_dead_job_endpoint_requeues_job() {
+    let db = test_db().await;
+    let storage = test_storage();
+
+    let case = meada_db::cases::create_case(
+        &db,
+        CreateCaseInput {
+            name: "reprocess-test".to_string(),
+            description: None,
+            metadata: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+
+    let job = meada_db::jobs::enqueue_job(
+        &db,
+        EnqueueJobInput {
+            case_id: case.id.clone(),
+            topic: "dispatch_evidence".to_string(),
+            kind: "dispatch_evidence".to_string(),
+            payload: json!({ "evidence_id": "evidence:1" }),
+            max_attempts: 3,
+        },
+    )
+    .await
+    .unwrap();
+
+    meada_db::jobs::claim_next_job(
+        &db,
+        "dispatch_evidence",
+        "worker-1",
+        Duration::from_secs(30),
+    )
+    .await
+    .unwrap()
+    .expect("claim");
+
+    meada_db::jobs::dead_job(&db, &job.id, "fatal: test failure")
+        .await
+        .unwrap();
+
+    let job_id = record_id_to_string(&job.id);
+    let response = app(db.clone(), storage, true)
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri(format!("/api/v1/jobs/{job_id}/reprocess"))
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), 200);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let detail: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(detail["status"], "Queued");
+    assert_eq!(detail["attempts"], 0);
+
+    let events = detail["events"].as_array().unwrap();
+    assert!(events.iter().any(|e| e["event"] == "Requeued"));
 }

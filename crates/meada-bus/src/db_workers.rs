@@ -6,8 +6,7 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
-use surrealdb::types::RecordId;
-use surrealdb::types::ToSql;
+use surrealdb::types::{RecordId, RecordIdKey, ToSql};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tracing::Instrument;
@@ -416,12 +415,22 @@ async fn handle_consumer_result(db: &DB, job: &Job, result: Result<(), RuntimeEr
     }
 }
 
+fn record_id_payload(id: &RecordId) -> String {
+    let key = match &id.key {
+        RecordIdKey::String(s) => s.clone(),
+        RecordIdKey::Uuid(u) => u.to_string(),
+        RecordIdKey::Number(n) => n.to_string(),
+        _ => return id.to_sql(),
+    };
+    format!("{}:{}", id.table, key)
+}
+
 fn job_to_packet<T: Message>(job: &Job) -> anyhow::Result<Packet<T>> {
     let data = serde_json::from_value::<T>(job.payload.clone())
         .with_context(|| format!("failed to deserialize job payload for topic {}", job.topic))?;
 
     Ok(Packet {
-        id: job.id.to_sql(),
+        id: record_id_payload(&job.id),
         created_at: job.created_at,
         data,
         headers: HashMap::new(),
@@ -454,4 +463,28 @@ pub fn case_id_for_publish(
     }
 
     fallback.context("case_id must be present in message payload")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use surrealdb::types::ToSql;
+
+    #[test]
+    fn record_id_payload_round_trips_uuid_job_id() {
+        let id = RecordId::new("job", "4547627d-b50e-4ecd-80b2-474489e76ede");
+        let payload = record_id_payload(&id);
+        assert_eq!(payload, "job:4547627d-b50e-4ecd-80b2-474489e76ede");
+        assert!(!payload.contains('`'));
+
+        let parsed = RecordId::parse_simple(&payload).unwrap();
+        assert_eq!(parsed, id);
+    }
+
+    #[test]
+    fn record_id_payload_differs_from_to_sql_for_uuid_job_id() {
+        let id = RecordId::new("job", "4547627d-b50e-4ecd-80b2-474489e76ede");
+        assert_ne!(record_id_payload(&id), id.to_sql());
+        assert!(id.to_sql().contains('`'));
+    }
 }

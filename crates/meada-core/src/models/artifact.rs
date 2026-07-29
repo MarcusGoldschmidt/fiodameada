@@ -182,6 +182,7 @@ pub struct Artifact {
     pub id: RecordId,
     pub case_id: RecordId,
     pub evidence_id: RecordId,
+    pub root_evidence_id: Option<RecordId>,
     pub artifact_group: ArtifactGroup,
     pub artifact_key: String,
     pub value: ArtifactValueField,

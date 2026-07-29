@@ -1,13 +1,15 @@
-import type { ReviewStatus } from "../../api/types";
-import { ENTITY_TYPES, REVIEW_STATUSES } from "./graphModel";
+import type { RelationKind, ReviewStatus } from "../../api/types";
+import { ENTITY_TYPES, RELATION_KINDS, REVIEW_STATUSES } from "./graphModel";
 
 interface GraphFiltersProps {
   entityTypeFilter: Set<string>;
+  relationKindFilter: Set<RelationKind>;
   reviewStatusFilter: Set<ReviewStatus>;
   nodeCount: number;
   linkCount: number;
   loading: boolean;
   onToggleEntityType: (entityType: string) => void;
+  onToggleRelationKind: (kind: RelationKind) => void;
   onToggleReviewStatus: (status: ReviewStatus) => void;
   onClearFilters: () => void;
   onRefresh: () => void;
@@ -27,16 +29,21 @@ export { toggleSet };
 
 export function GraphFilters({
   entityTypeFilter,
+  relationKindFilter,
   reviewStatusFilter,
   nodeCount,
   linkCount,
   loading,
   onToggleEntityType,
+  onToggleRelationKind,
   onToggleReviewStatus,
   onClearFilters,
   onRefresh,
 }: GraphFiltersProps) {
-  const filtersActive = entityTypeFilter.size > 0 || reviewStatusFilter.size > 0;
+  const filtersActive =
+    entityTypeFilter.size > 0 ||
+    relationKindFilter.size > 0 ||
+    reviewStatusFilter.size > 0;
 
   return (
     <div className="mb-4 space-y-3 rounded-lg border border-slate-800 bg-slate-900/60 p-4">
@@ -84,6 +91,31 @@ export function GraphFilters({
                 }`}
               >
                 {entityType}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+          Tipo de relação
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {RELATION_KINDS.map((kind) => {
+            const active = relationKindFilter.has(kind);
+            return (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => onToggleRelationKind(kind)}
+                className={`rounded-full border px-2.5 py-0.5 text-xs ${
+                  active
+                    ? "border-emerald-600 bg-emerald-950/50 text-emerald-200"
+                    : "border-slate-700 text-slate-400 hover:border-slate-500"
+                }`}
+              >
+                {kind}
               </button>
             );
           })}

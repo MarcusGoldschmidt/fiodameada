@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use meada_core::{ChatMessageRole, GenerationConfig};
+use meada_core::{ChatMessageRole, GenerationConfig, LlmResult};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,13 +27,13 @@ pub struct RagAnswer {
 #[async_trait]
 pub trait GenerationProvider: Send + Sync {
     fn model_name(&self) -> &str;
-    async fn ask(&self, query: &str, context_blocks: &[(String, String)]) -> anyhow::Result<RagAnswer>;
+    async fn ask(&self, query: &str, context_blocks: &[(String, String)]) -> anyhow::Result<LlmResult<RagAnswer>>;
     async fn ask_with_history(
         &self,
         query: &str,
         history: &[(ChatMessageRole, String)],
         context_blocks: &[(String, String)],
-    ) -> anyhow::Result<RagAnswer>;
+    ) -> anyhow::Result<LlmResult<RagAnswer>>;
 }
 
 pub mod mock;

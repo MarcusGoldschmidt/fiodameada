@@ -5,6 +5,7 @@ import type {
   ChatMessageView,
   ChatSendRequest,
   ChatSendResponse,
+  CommunityView,
   EntityDetailView,
   EntityView,
   EvidenceDetailView,
@@ -12,9 +13,11 @@ import type {
   EvidenceView,
   JobDetailView,
   JobView,
+  LlmCallView,
   PaginatedResponse,
   RelationView,
   SourceView,
+  SubgraphView,
 } from "./types";
 
 let cachedApiBase: string | null = null;
@@ -159,6 +162,14 @@ export const api = {
     request<EvidenceView[]>(
       `/api/v1/evidences?parent_evidence_id=${encodeURIComponent(parentId)}`,
     ),
+  listEvidencesByRoot: (rootId: string) =>
+    request<EvidenceView[]>(
+      `/api/v1/evidences?root_evidence_id=${encodeURIComponent(rootId)}`,
+    ),
+  listArtifactsByRoot: (rootId: string) =>
+    request<ArtifactView[]>(
+      `/api/v1/artifacts?root_evidence_id=${encodeURIComponent(rootId)}`,
+    ),
   getEvidence: (id: string) =>
     request<EvidenceDetailView>(`/api/v1/evidences/${encodeURIComponent(id)}`),
   fetchEvidenceContent: async (id: string) => {
@@ -178,6 +189,37 @@ export const api = {
   },
   getJob: (id: string) =>
     request<JobDetailView>(`/api/v1/jobs/${encodeURIComponent(id)}`),
+  reprocessJob: (id: string) =>
+    requestPost<JobDetailView>(
+      `/api/v1/jobs/${encodeURIComponent(id)}/reprocess`,
+      {},
+    ),
+  reprocessDeadJobs: (caseId: string, topic?: string) => {
+    const params = new URLSearchParams();
+    if (topic) params.set("topic", topic);
+    const query = params.toString();
+    const suffix = query ? `?${query}` : "";
+    return requestPost<{ jobs: JobView[]; count: number }>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/jobs/reprocess-dead${suffix}`,
+      {},
+    );
+  },
+  listCaseLlmCalls: (
+    caseId: string,
+    filters?: { job_id?: string; summary?: boolean; limit?: number },
+  ) => {
+    const params = new URLSearchParams();
+    if (filters?.job_id) params.set("job_id", filters.job_id);
+    if (filters?.summary) params.set("summary", "true");
+    if (filters?.limit != null) params.set("limit", String(filters.limit));
+    const query = params.toString();
+    const suffix = query ? `?${query}` : "";
+    return request<LlmCallView[]>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/llm-calls${suffix}`,
+    );
+  },
+  getLlmCall: (id: string) =>
+    request<LlmCallView>(`/api/v1/llm-calls/${encodeURIComponent(id)}`),
   searchEvidences: (
     caseId: string,
     q: string,
@@ -218,6 +260,19 @@ export const api = {
   getEntityDetail: (caseId: string, entityId: string) =>
     request<EntityDetailView>(
       `/api/v1/cases/${encodeURIComponent(caseId)}/entities/${encodeURIComponent(entityId)}`,
+    ),
+  getSubgraph: (caseId: string, entityId: string, depth = 2) => {
+    const params = new URLSearchParams({
+      entity_id: entityId,
+      depth: String(depth),
+    });
+    return request<SubgraphView>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/graph/subgraph?${params.toString()}`,
+    );
+  },
+  listCommunities: (caseId: string) =>
+    request<CommunityView[]>(
+      `/api/v1/cases/${encodeURIComponent(caseId)}/communities`,
     ),
   listChatMessages: (caseId: string) =>
     request<ChatMessageView[]>(

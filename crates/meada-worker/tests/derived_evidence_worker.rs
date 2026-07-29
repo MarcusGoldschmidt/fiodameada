@@ -126,6 +126,7 @@ async fn derived_evidence_triggers_dispatch_and_child_extraction() {
     };
 
     assert_eq!(child.parent_evidence_id, Some(parent.id.clone()));
+    assert_eq!(child.root_evidence_id, Some(parent.id.clone()));
     assert_eq!(child.mime_type.as_deref(), Some("text/plain"));
     assert!(child.storage_key.is_some());
 

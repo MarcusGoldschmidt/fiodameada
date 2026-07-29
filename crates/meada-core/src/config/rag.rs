@@ -30,15 +30,29 @@ pub struct GraphConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GraphInvestigatorConfig {
+    #[serde(default = "default_investigator_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_investigator_max_rounds")]
+    pub max_rounds: u32,
+    #[serde(default = "default_investigator_top_k")]
+    pub top_k: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GraphExtractionConfig {
     #[serde(default = "default_generation_provider")]
     pub provider: String,
+    #[serde(default = "default_static_extraction_enabled")]
+    pub static_enabled: bool,
     #[serde(default = "default_ollama_base_url")]
     pub base_url: String,
     #[serde(default = "default_generation_model")]
     pub model: String,
     #[serde(default = "default_temperature")]
     pub temperature: f64,
+    #[serde(default)]
+    pub investigator: GraphInvestigatorConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -123,6 +137,10 @@ fn default_generation_provider() -> String {
     "mock".to_string()
 }
 
+fn default_static_extraction_enabled() -> bool {
+    true
+}
+
 fn default_ollama_base_url() -> String {
     "http://localhost:11434".to_string()
 }
@@ -149,6 +167,18 @@ fn default_vector_weight() -> f64 {
 
 fn default_temperature() -> f64 {
     0.1
+}
+
+fn default_investigator_enabled() -> bool {
+    true
+}
+
+fn default_investigator_max_rounds() -> u32 {
+    3
+}
+
+fn default_investigator_top_k() -> u32 {
+    5
 }
 
 fn default_graph_enabled() -> bool {
@@ -223,13 +253,25 @@ impl Default for GenerationConfig {
     }
 }
 
+impl Default for GraphInvestigatorConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_investigator_enabled(),
+            max_rounds: default_investigator_max_rounds(),
+            top_k: default_investigator_top_k(),
+        }
+    }
+}
+
 impl Default for GraphExtractionConfig {
     fn default() -> Self {
         Self {
             provider: default_generation_provider(),
+            static_enabled: default_static_extraction_enabled(),
             base_url: default_ollama_base_url(),
             model: default_generation_model(),
             temperature: default_temperature(),
+            investigator: GraphInvestigatorConfig::default(),
         }
     }
 }
@@ -320,5 +362,33 @@ mod tests {
         let config = RagConfig::from_metadata(&metadata);
         assert!(config.graph.enabled);
         assert_eq!(config.graph.retrieval.graph_hops, 3);
+    }
+
+    #[test]
+    fn from_metadata_parses_investigator_block() {
+        let metadata = json!({
+            "rag": {
+                "enabled": true,
+                "graph": {
+                    "enabled": true,
+                    "extraction": {
+                        "provider": "ollama",
+                        "investigator": { "max_rounds": 5, "top_k": 8 }
+                    }
+                }
+            }
+        });
+        let config = RagConfig::from_metadata(&metadata);
+        assert!(config.graph.extraction.investigator.enabled);
+        assert_eq!(config.graph.extraction.investigator.max_rounds, 5);
+        assert_eq!(config.graph.extraction.investigator.top_k, 8);
+    }
+
+    #[test]
+    fn investigator_defaults() {
+        let config = GraphInvestigatorConfig::default();
+        assert!(config.enabled);
+        assert_eq!(config.max_rounds, 3);
+        assert_eq!(config.top_k, 5);
     }
 }

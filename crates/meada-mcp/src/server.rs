@@ -91,6 +91,7 @@ impl MeadaMcpServer {
                 params.case_id.as_deref(),
                 params.source_id.as_deref(),
                 params.parent_evidence_id.as_deref(),
+                params.root_evidence_id.as_deref(),
                 params.roots_only,
                 params.limit,
                 params.offset,
@@ -114,6 +115,7 @@ impl MeadaMcpServer {
                 &self.db,
                 params.case_id.as_deref(),
                 params.evidence_id.as_deref(),
+                params.root_evidence_id.as_deref(),
             )
             .await
             .map(|artifacts| serde_json::json!({ "artifacts": artifacts })),
@@ -144,7 +146,7 @@ impl MeadaMcpServer {
         tool_result(get_job_detail(&self.db, &params.id).await)
     }
 
-    #[tool(description = "Full-text search over evidences in a case")]
+    #[tool(description = "Full-text search over evidences and artifacts in a case")]
     async fn search_evidences(
         &self,
         Parameters(params): Parameters<SearchEvidencesParams>,

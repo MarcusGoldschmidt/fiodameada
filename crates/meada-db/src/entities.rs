@@ -295,13 +295,25 @@ pub async fn create_mention(db: &DB, input: CreateMentionInput) -> anyhow::Resul
     if let Some(artifact_id) = &input.artifact_id {
         ensure_record_belongs_to_case(db, artifact_id, &input.case_id).await?;
     }
+    let root_evidence_id = if let Some(evidence_id) = &input.evidence_id {
+        let evidence = crate::evidences::get_evidence(db, evidence_id)
+            .await?
+            .context("evidence not found")?;
+        evidence.root_evidence_id
+    } else {
+        None
+    };
     let id = RecordId::new("mention", Uuid::new_v4().to_string());
+    let span_start = input.span.as_ref().map(|span| span.start as i64);
+    let span_end = input.span.as_ref().map(|span| span.end as i64);
+    let span_text = input.span.as_ref().map(|span| span.text.clone());
     let mut response = db
         .query(
             "CREATE $id SET
                 case_id = $case_id,
                 entity_id = $entity_id,
                 evidence_id = $evidence_id,
+                root_evidence_id = $root_evidence_id,
                 artifact_id = $artifact_id,
                 span_start = $span_start,
                 span_end = $span_end,
@@ -315,10 +327,11 @@ pub async fn create_mention(db: &DB, input: CreateMentionInput) -> anyhow::Resul
             case_id: input.case_id,
             entity_id: input.entity_id,
             evidence_id: input.evidence_id,
+            root_evidence_id: root_evidence_id,
             artifact_id: input.artifact_id,
-            span_start: input.span.start as i64,
-            span_end: input.span.end as i64,
-            span_text: input.span.text,
+            span_start: span_start,
+            span_end: span_end,
+            span_text: span_text,
             confidence: input.confidence,
             extractor: input.extractor,
         })
@@ -540,16 +553,140 @@ pub async fn find_company_by_cnpj(
 }
 
 #[tracing::instrument(skip(db))]
+pub async fn find_person_by_cpf(
+    db: &DB,
+    case_id: &RecordId,
+    cpf: &str,
+) -> anyhow::Result<Option<Person>> {
+    let mut response = db
+        .query(
+            "SELECT * FROM person
+            WHERE case_id = $case_id AND identifiers.cpf = $cpf
+            LIMIT 1",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            cpf: cpf.to_string(),
+        })
+        .await
+        .context("failed to find person by cpf")?;
+    take_option(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn find_document_by_source_key(
+    db: &DB,
+    case_id: &RecordId,
+    source_key: &str,
+) -> anyhow::Result<Option<Document>> {
+    let mut response = db
+        .query(
+            "SELECT * FROM document
+            WHERE case_id = $case_id AND metadata.source_key = $source_key
+            LIMIT 1",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            source_key: source_key.to_string(),
+        })
+        .await
+        .context("failed to find document by source key")?;
+    take_option(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn find_location_by_cep(
+    db: &DB,
+    case_id: &RecordId,
+    cep: &str,
+) -> anyhow::Result<Option<Location>> {
+    let mut response = db
+        .query(
+            "SELECT * FROM location
+            WHERE case_id = $case_id AND metadata.cep = $cep
+            LIMIT 1",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            cep: cep.to_string(),
+        })
+        .await
+        .context("failed to find location by cep")?;
+    take_option(&mut response)
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn find_value_by_metadata_raw(
+    db: &DB,
+    case_id: &RecordId,
+    raw: &str,
+) -> anyhow::Result<Option<RecordId>> {
+    let mut response = db
+        .query(
+            "SELECT id FROM value
+            WHERE case_id = $case_id AND metadata.raw = $raw
+            LIMIT 1",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            raw: raw.to_string(),
+        })
+        .await
+        .context("failed to find value by metadata.raw")?;
+
+    #[derive(SurrealValue, Debug)]
+    struct IdRow {
+        id: RecordId,
+    }
+
+    let rows: Vec<IdRow> = take_vec(&mut response)?;
+    Ok(rows.into_iter().next().map(|row| row.id))
+}
+
+#[tracing::instrument(skip(db))]
+pub async fn find_value_by_amount_currency(
+    db: &DB,
+    case_id: &RecordId,
+    amount: f64,
+    currency: &str,
+) -> anyhow::Result<Option<RecordId>> {
+    let mut response = db
+        .query(
+            "SELECT id FROM value
+            WHERE case_id = $case_id AND amount = $amount AND currency = $currency
+            LIMIT 1",
+        )
+        .bind(object! {
+            case_id: case_id.clone(),
+            amount: amount,
+            currency: currency.to_string(),
+        })
+        .await
+        .context("failed to find value by amount and currency")?;
+
+    #[derive(SurrealValue, Debug)]
+    struct IdRow {
+        id: RecordId,
+    }
+
+    let rows: Vec<IdRow> = take_vec(&mut response)?;
+    Ok(rows.into_iter().next().map(|row| row.id))
+}
+
+#[tracing::instrument(skip(db))]
 pub async fn find_entity_by_normalized_name(
     db: &DB,
     case_id: &RecordId,
     table: &str,
     name: &str,
 ) -> anyhow::Result<Option<RecordId>> {
+    let Some(name_field) = name_field_for_table(table) else {
+        return Ok(None);
+    };
     let normalized = normalize_name(name);
     let query = format!(
         "SELECT id FROM {table}
-        WHERE case_id = $case_id AND string::lowercase(name) = $normalized
+        WHERE case_id = $case_id AND string::lowercase({name_field}) = $normalized
         LIMIT 1"
     );
     let mut response = db
@@ -576,7 +713,7 @@ pub async fn mention_exists(
     case_id: &RecordId,
     evidence_id: &RecordId,
     artifact_id: Option<&RecordId>,
-    span_text: &str,
+    span_text: Option<&str>,
     entity_id: &RecordId,
 ) -> anyhow::Result<bool> {
     let mut response = db
@@ -584,16 +721,16 @@ pub async fn mention_exists(
             "SELECT count() AS count FROM mention
             WHERE case_id = $case_id
             AND evidence_id = $evidence_id
-            AND span_text = $span_text
             AND entity_id = $entity_id
             AND IF $artifact_id != NONE THEN artifact_id = $artifact_id ELSE artifact_id = NONE END
+            AND IF $span_text != NONE THEN span_text = $span_text ELSE span_text = NONE END
             GROUP ALL",
         )
         .bind(object! {
             case_id: case_id.clone(),
             evidence_id: evidence_id.clone(),
             artifact_id: artifact_id.cloned(),
-            span_text: span_text.to_string(),
+            span_text: span_text.map(str::to_string),
             entity_id: entity_id.clone(),
         })
         .await
@@ -714,6 +851,15 @@ pub async fn list_entity_ids_by_case(
         ids.extend(rows.into_iter().map(|row| row.id));
     }
     Ok(ids)
+}
+
+fn name_field_for_table(table: &str) -> Option<&'static str> {
+    match table {
+        "document" | "event" | "role" => Some("title"),
+        "person" | "company" | "organization" | "location" => Some("name"),
+        "value" => None,
+        _ => Some("name"),
+    }
 }
 
 fn normalize_name(name: &str) -> String {

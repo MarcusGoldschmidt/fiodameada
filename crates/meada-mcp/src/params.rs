@@ -61,6 +61,7 @@ pub struct ListEvidencesParams {
     pub case_id: Option<String>,
     pub source_id: Option<String>,
     pub parent_evidence_id: Option<String>,
+    pub root_evidence_id: Option<String>,
     #[serde(default)]
     pub roots_only: bool,
     pub limit: Option<u32>,
@@ -71,6 +72,7 @@ pub struct ListEvidencesParams {
 pub struct ListArtifactsParams {
     pub case_id: Option<String>,
     pub evidence_id: Option<String>,
+    pub root_evidence_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

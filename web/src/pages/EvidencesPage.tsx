@@ -31,7 +31,7 @@ export function EvidencesPage() {
     {
       label: caseView?.name ?? "…",
       to: caseView
-        ? `/cases/${encodeURIComponent(caseView.id)}/status`
+        ? `/cases/${encodeURIComponent(caseView.id)}`
         : undefined,
     },
     {

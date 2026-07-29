@@ -39,6 +39,7 @@ export function EvidenceDetailPage() {
   const { evidenceId } = useParams();
   const [detail, setDetail] = useState<EvidenceDetailView | null>(null);
   const [parent, setParent] = useState<EvidenceView | null>(null);
+  const [root, setRoot] = useState<EvidenceView | null>(null);
   const [caseView, setCaseView] = useState<CaseView | null>(null);
   const [source, setSource] = useState<SourceView | null>(null);
   const [tab, setTab] = useState<Tab>("summary");
@@ -67,6 +68,16 @@ export function EvidenceDetailPage() {
         } else {
           setParent(null);
         }
+        if (data.root_evidence_id) {
+          try {
+            const rootData = await api.getEvidence(data.root_evidence_id);
+            setRoot(rootData);
+          } catch {
+            setRoot(null);
+          }
+        } else {
+          setRoot(null);
+        }
       })
       .catch((err) => setError(err instanceof Error ? err.message : "failed"))
       .finally(() => setLoading(false));
@@ -84,7 +95,7 @@ export function EvidenceDetailPage() {
   if (caseView) {
     breadcrumbItems.push({
       label: caseView.name,
-      to: `/cases/${encodeURIComponent(caseView.id)}/status`,
+      to: `/cases/${encodeURIComponent(caseView.id)}`,
     });
   }
 
@@ -92,6 +103,14 @@ export function EvidenceDetailPage() {
     breadcrumbItems.push({
       label: source.name,
       to: `/sources/${encodeURIComponent(source.id)}/evidences`,
+    });
+  }
+
+  if (detail.root_evidence_id && detail.root_evidence_id !== detail.parent_evidence_id) {
+    breadcrumbItems.push({
+      label: evidenceLabel(root?.source_key ?? detail.root_evidence_id),
+      title: root?.source_key ?? detail.root_evidence_id,
+      to: `/evidences/${encodeURIComponent(detail.root_evidence_id)}`,
     });
   }
 
@@ -126,6 +145,18 @@ export function EvidenceDetailPage() {
         <h1 className="text-2xl font-semibold">{detail.source_key}</h1>
         <StatusBadge value={String(detail.status)} />
       </div>
+
+      {detail.root_evidence_id && detail.root_evidence_id !== detail.parent_evidence_id && (
+        <div className="text-sm">
+          <span className="text-slate-500">Evidência raiz: </span>
+          <Link
+            to={`/evidences/${encodeURIComponent(detail.root_evidence_id)}`}
+            className="text-cyan-300 hover:underline"
+          >
+            {root?.source_key ?? detail.root_evidence_id}
+          </Link>
+        </div>
+      )}
 
       {detail.parent_evidence_id && (
         <div className="text-sm">
@@ -306,11 +337,15 @@ export function EvidenceDetailPage() {
                 <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
                   {mention.entity_type}
                 </span>
-                <span className="text-xs text-slate-500">
-                  confidence {mention.confidence.toFixed(2)}
-                </span>
+                {mention.confidence != null && (
+                  <span className="text-xs text-slate-500">
+                    confidence {mention.confidence.toFixed(2)}
+                  </span>
+                )}
               </div>
-              <p className="mt-2 text-sm text-slate-300">&ldquo;{mention.span_text}&rdquo;</p>
+              {mention.span_text && (
+                <p className="mt-2 text-sm text-slate-300">&ldquo;{mention.span_text}&rdquo;</p>
+              )}
               <div className="mt-1 flex flex-wrap gap-3 text-xs text-slate-500">
                 <span className="font-mono">{mention.entity_id}</span>
                 <span>{mention.extractor}</span>
@@ -320,6 +355,14 @@ export function EvidenceDetailPage() {
                     className="font-mono text-cyan-300 hover:underline"
                   >
                     {mention.artifact_id}
+                  </Link>
+                )}
+                {mention.root_evidence_id && (
+                  <Link
+                    to={`/evidences/${encodeURIComponent(mention.root_evidence_id)}`}
+                    className="font-mono text-cyan-300 hover:underline"
+                  >
+                    root: {mention.root_evidence_id}
                   </Link>
                 )}
               </div>

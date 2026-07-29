@@ -79,6 +79,21 @@ docx | odt → dispatch → primary (metadata) + office
 office → derivada text/plain → dispatch → primary (regex)
 ```
 
+## Transcription extractor
+
+O [`transcription-extractor`](../crates/extractors/transcription-extractor/) roda como job separado para evidências `audio/*` e `video/*`. Usa API compatível com OpenAI Whisper (`POST /audio/transcriptions`); o MVP integra com [Speaches/Whisper via Docker](docker.md).
+
+**Desabilitado por default** (`extractors.transcription.enabled: false`). Habilite explicitamente no metadata do case.
+
+Fluxo:
+
+```
+audio/mpeg → dispatch → primary (metadata) + transcription
+transcription → derivada text/plain → dispatch → primary (regex)
+```
+
+A filha `text/plain` define `primary_skip_handlers: ["metadata"]`, igual ao OCR e PDF.
+
 ## Passo a passo no código
 
 ### 1. Criar o crate
@@ -125,6 +140,7 @@ Referências:
 - [`html-extractor`](../crates/extractors/html-extractor/src/lib.rs) — parse HTML → text/plain + artefato estruturado
 - [`spreadsheet-extractor`](../crates/extractors/spreadsheet-extractor/src/lib.rs) — planilhas → text/plain + artefato estruturado
 - [`office-extractor`](../crates/extractors/office-extractor/src/lib.rs) — docx/odt → text/plain + artefato estruturado
+- [`transcription-extractor`](../crates/extractors/transcription-extractor/src/lib.rs) — áudio/vídeo → text/plain
 - [`archive-extractor`](../crates/extractors/archive-extractor/src/lib.rs) — muitas evidências derivadas + limites
 
 ### 3. Adicionar `ExtractorKind`
@@ -187,8 +203,14 @@ flowchart TD
     Derived --> Persist["persist_derived_evidences"]
     Persist --> Dispatch["enqueue_dispatch_evidence"]
     Dispatch --> MoreExtractors["run_extractor para MIME da filha"]
+    Persist -->|"text MIME"| IndexEmb["enqueue_index_embeddings"]
+    Artifacts --> PersistArt["persist_artifacts"]
+    PersistArt -->|"html/office/spreadsheet"| IndexEmb
+    IndexEmb -->|"artifact chunks + graph.enabled"| GraphRAG["extract_entities → …"]
     Extract --> Pagination["session.enqueue_pagination → job run_extractor"]
 ```
+
+Artefatos regex em evidências filhas entram na indexação quando `index_embeddings` roda na evidência pai: o worker carrega artefatos da **árvore** (raiz + descendentes via `parent_evidence_id`).
 
 ### Artefatos
 

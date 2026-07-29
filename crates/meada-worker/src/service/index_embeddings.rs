@@ -1,14 +1,16 @@
-use meada_core::{
-    CreateChunkInput, FatalReason, IndexEmbeddingsPayload, RuntimeError, SkipReason,
-    UpsertChunksInput,
+use meada_ai::{
+    TokenChunker, chunk_sources, resolve_embedding_provider, resolve_indexable_sources,
 };
 use meada_bus::Message;
+use meada_core::{
+    CreateChunkInput, FatalReason, IndexEmbeddingsPayload, IndexEmbeddingsPayloadValue,
+    RuntimeError, SkipReason, UpsertChunksInput,
+};
 use meada_db::{artifacts, chunks, evidences};
 use meada_telemetry::record_job_processed;
-use meada_ai::{TokenChunker, chunk_sources, resolve_embedding_provider, resolve_indexable_sources};
 use std::time::Instant;
 use surrealdb::types::RecordId;
-use tracing::Instrument;
+use tracing::{Instrument, info};
 
 use crate::context::WorkerContext;
 use crate::service::rag_config::get_rag_config;
@@ -25,7 +27,6 @@ pub async fn handle_index_embeddings(
         job.kind = "index_embeddings",
         job.id = ?job_id,
         case_id = %payload.case_id,
-        evidence_id = %payload.evidence_id,
     );
     let result = handle_index_embeddings_inner(ctx, payload)
         .instrument(span)
@@ -44,13 +45,21 @@ async fn handle_index_embeddings_inner(
     payload: IndexEmbeddingsPayload,
 ) -> Result<(), RuntimeError> {
     let case_id = parse_record_id(&payload.case_id).map_err(RuntimeError::from)?;
-    let evidence_id = parse_record_id(&payload.evidence_id).map_err(RuntimeError::from)?;
-    let artifact_filter = payload
-        .artifact_id
-        .as_deref()
-        .map(parse_record_id)
-        .transpose()
-        .map_err(RuntimeError::from)?;
+    let evidence_id = match &payload.value {
+        IndexEmbeddingsPayloadValue::Evidence { evidence_id, .. } => {
+            parse_record_id(&evidence_id).map_err(RuntimeError::from)?
+        }
+        IndexEmbeddingsPayloadValue::Artifact { evidence_id, .. } => {
+            parse_record_id(&evidence_id).map_err(RuntimeError::from)?
+        }
+    };
+
+    let artifact_filter = match &payload.value {
+        IndexEmbeddingsPayloadValue::Artifact { artifact_id, .. } => {
+            Some(parse_record_id(&artifact_id).map_err(RuntimeError::from)?)
+        }
+        _ => None,
+    };
 
     let rag_config = get_rag_config(ctx, &case_id).await?;
     if !rag_config.enabled {
@@ -179,12 +188,8 @@ async fn handle_index_embeddings_inner(
 
         if rag_config.graph.enabled {
             if let Some(ref art_id) = artifact_id {
-                crate::service::extract_entities::enqueue_extract_entities(
-                    ctx,
-                    &case_id,
-                    art_id,
-                )
-                .await?;
+                crate::service::extract_entities::enqueue_extract_entities(ctx, &case_id, art_id)
+                    .await?;
             }
         }
     }
@@ -197,13 +202,11 @@ async fn load_evidence_bytes(
     evidence: &meada_core::Evidence,
 ) -> Result<Option<Vec<u8>>, RuntimeError> {
     if let Some(storage_key) = evidence.storage_key.as_ref() {
-        let bytes = ctx
-            .storage
-            .get(storage_key)
-            .await
-            .map_err(|err| meada_core::RuntimeError::Retryable(meada_core::RetryableReason::TempIo {
+        let bytes = ctx.storage.get(storage_key).await.map_err(|err| {
+            RuntimeError::Retryable(meada_core::RetryableReason::TempIo {
                 message: format!("read evidence blob: {err}"),
-            }))?;
+            })
+        })?;
         return Ok(Some(bytes));
     }
 
@@ -219,12 +222,11 @@ async fn load_evidence_bytes(
     Ok(None)
 }
 
-#[tracing::instrument(skip(ctx), fields(case_id = %record_id_to_string(case_id), evidence_id = %record_id_to_string(evidence_id)))]
+#[tracing::instrument(skip(ctx), fields(case_id = %record_id_to_string(case_id)))]
 pub(crate) async fn enqueue_index_embeddings(
     ctx: &WorkerContext,
     case_id: &RecordId,
-    evidence_id: &RecordId,
-    artifact_id: Option<&RecordId>,
+    value: IndexEmbeddingsPayloadValue,
 ) -> Result<(), RuntimeError> {
     use meada_core::{EnqueueJobInput, IndexEmbeddingsPayload};
     use meada_db::jobs;
@@ -232,8 +234,7 @@ pub(crate) async fn enqueue_index_embeddings(
 
     let payload = IndexEmbeddingsPayload {
         case_id: record_id_to_string(case_id),
-        evidence_id: record_id_to_string(evidence_id),
-        artifact_id: artifact_id.map(record_id_to_string),
+        value,
     };
 
     jobs::enqueue_job(
@@ -250,15 +251,6 @@ pub(crate) async fn enqueue_index_embeddings(
     .map_err(RuntimeError::from)?;
 
     Ok(())
-}
-
-pub fn is_indexable_artifact(value: &meada_core::ArtifactValue) -> bool {
-    matches!(
-        value,
-        meada_core::ArtifactValue::OfficeDocument { .. }
-            | meada_core::ArtifactValue::SpreadsheetDocument { .. }
-            | meada_core::ArtifactValue::HtmlDocument { .. }
-    )
 }
 
 pub fn should_index_evidence_mime(mime: Option<&str>) -> bool {

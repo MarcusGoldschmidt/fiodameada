@@ -1,10 +1,10 @@
 use meada_core::{
     AskToolingView, ChatAskResult, ChatMessageRole, CommunityView, Company, Document,
     EntityDetailView, EntityRecord, EntityView, Event, GraphContextHit, ListRelationsFilter,
-    Location, MentionView, Organization, Person, RagConfig, RelationView, RetrieveMode,
-    RetrieveRequest, Role, SubgraphView, Value,
+    LlmCallContext, LlmCallKind, Location, MentionView, Organization, Person, RagConfig,
+    RelationView, RetrieveMode, RetrieveRequest, Role, SubgraphView, Value,
 };
-use meada_db::{cases, entities, graph_communities, DB};
+use meada_db::{cases, entities, graph_communities, llm_calls::LlmCallLinks, DB};
 use meada_graph::{build_subgraph, enrich_citations_from_graph, graph_context_blocks, graph_retrieve};
 use meada_ai::{
     build_ask_response_with_blocks, build_ask_response_with_history, resolve_embedding_provider,
@@ -12,6 +12,9 @@ use meada_ai::{
 };
 use meada_worker::{parse_record_id, record_id_to_string};
 use surrealdb::types::RecordId;
+
+use crate::llm_calls::{history_to_llm_context, persist_api_llm_call};
+use crate::retrieve::to_chunk_hit_views;
 
 pub async fn retrieve_with_graph(
     db: &DB,
@@ -75,7 +78,35 @@ pub async fn ask_case_with_graph(
     let graph_blocks = graph_context_blocks(&retrieved.graph_context);
 
     let generator = resolve_generation_provider(&rag_config.generation);
-    build_ask_response_with_blocks(&query, &retrieved, &graph_blocks, generator.as_ref()).await
+    let llm_result = build_ask_response_with_blocks(
+        &query,
+        &retrieved,
+        &graph_blocks,
+        generator.as_ref(),
+    )
+    .await?;
+
+    let context = LlmCallContext {
+        query: Some(query),
+        hits: to_chunk_hit_views(retrieved.clone()),
+        graph_context: retrieved.graph_context.clone(),
+        ..Default::default()
+    };
+    if let Some(call) = llm_result.call {
+        let error = llm_result.value.as_ref().err().map(|e| e.to_string());
+        let _ = persist_api_llm_call(
+            db,
+            case_id,
+            LlmCallKind::Ask,
+            call,
+            context,
+            LlmCallLinks::default(),
+            error,
+        )
+        .await?;
+    }
+
+    Ok(llm_result.value?)
 }
 
 pub async fn ask_case_for_chat(
@@ -120,7 +151,7 @@ pub async fn ask_case_for_chat(
     let generator = resolve_generation_provider(&rag_config.generation);
     let model = generator.model_name().to_string();
 
-    let mut answer = build_ask_response_with_history(
+    let llm_result = build_ask_response_with_history(
         &query,
         history,
         &retrieved,
@@ -128,6 +159,7 @@ pub async fn ask_case_for_chat(
         generator.as_ref(),
     )
     .await?;
+    let mut answer = llm_result.value?;
     enrich_citations_from_graph(&mut answer.citations, &graph_context);
 
     let justification = answer.justification.clone();
@@ -141,9 +173,17 @@ pub async fn ask_case_for_chat(
             top_k,
             model,
             justification,
+            hits: hits.clone(),
+            graph_context: graph_context.clone(),
+        },
+        llm_call: llm_result.call,
+        llm_context: Some(LlmCallContext {
+            query: Some(query),
             hits,
             graph_context,
-        },
+            history: history_to_llm_context(history),
+            ..Default::default()
+        }),
     })
 }
 
@@ -185,6 +225,7 @@ pub async fn get_entity_detail(
                 id: record_id_to_string(&mention.id),
                 entity_id: record_id_to_string(&mention.entity_id),
                 evidence_id: mention.evidence_id.as_ref().map(record_id_to_string),
+                root_evidence_id: mention.root_evidence_id.as_ref().map(record_id_to_string),
                 artifact_id: mention.artifact_id.as_ref().map(record_id_to_string),
                 span_text: mention.span_text,
                 confidence: mention.confidence,

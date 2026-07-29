@@ -6,6 +6,7 @@ use surrealdb::types::RecordId;
 use tracing::Instrument;
 
 use crate::graph::entity_view_from_id;
+use crate::llm_calls::{list_evidence_llm_traces, list_job_llm_traces};
 use crate::views::{
     ArtifactView, CaseView, EvidenceDetailView, EvidenceView, EvidencesListResult,
     ExtractorRunDetailView, JobDetailView, JobView, LoaderPaginationDetailView, Paginated,
@@ -60,6 +61,7 @@ pub async fn list_evidences(
     case_id: Option<&str>,
     source_id: Option<&str>,
     parent_id: Option<&str>,
+    root_id: Option<&str>,
     roots_only: bool,
     limit: Option<u32>,
     offset: Option<u32>,
@@ -69,6 +71,7 @@ pub async fn list_evidences(
         case_id = ?case_id,
         source_id = ?source_id,
         parent_id = ?parent_id,
+        root_id = ?root_id,
         roots_only,
         limit = ?limit,
         offset = ?offset,
@@ -99,7 +102,12 @@ pub async fn list_evidences(
         }
     }
 
-    let evidences = if let Some(parent_id) = parent_id {
+    let evidences = if let Some(root_id) = root_id {
+        let root_id = parse_record_id(root_id)?;
+        meada::db::evidences::list_evidences_by_root(db, &root_id)
+            .await
+            .context("failed to list evidences by root")?
+    } else if let Some(parent_id) = parent_id {
         let parent_id = parse_record_id(parent_id)?;
         meada::db::evidences::list_evidences_by_parent(db, &parent_id)
             .await
@@ -121,7 +129,7 @@ pub async fn list_evidences(
             .await
             .context("failed to list evidences by case")?
     } else {
-        bail!("evidences requires case_id, source_id, or parent_evidence_id");
+        bail!("evidences requires case_id, source_id, parent_evidence_id, or root_evidence_id");
     };
 
     Ok(EvidencesListResult::List(
@@ -180,6 +188,7 @@ pub async fn get_evidence_detail(db: &DB, id: &str) -> anyhow::Result<EvidenceDe
         chunks,
         mentions,
         relations,
+        list_evidence_llm_traces(db, &evidence.case_id, &evidence_id).await?,
     ))
     }
     .instrument(span)
@@ -235,7 +244,45 @@ pub async fn get_job_detail(db: &DB, id: &str) -> anyhow::Result<JobDetailView> 
         .await
         .context("failed to list job events")?;
 
-    Ok(job_detail(&job, events))
+    Ok(job_detail(
+        &job,
+        events,
+        list_job_llm_traces(db, &job.case_id, &job_id).await?,
+    ))
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn reprocess_job(db: &DB, id: &str) -> anyhow::Result<JobDetailView> {
+    let span = tracing::info_span!("reprocess_job", job_id = %id);
+    async {
+        let job_id = parse_record_id(id)?;
+        meada::db::jobs::reprocess_dead_job(db, &job_id)
+            .await
+            .context("failed to reprocess job")?;
+        get_job_detail(db, id).await
+    }
+    .instrument(span)
+    .await
+}
+
+pub async fn reprocess_dead_jobs(
+    db: &DB,
+    case_id: &str,
+    topic: Option<&str>,
+) -> anyhow::Result<Vec<JobView>> {
+    let span = tracing::info_span!(
+        "reprocess_dead_jobs",
+        case_id = %case_id,
+        topic = ?topic,
+    );
+    async {
+        let case_id = parse_record_id(case_id)?;
+        let jobs = meada::db::jobs::reprocess_dead_jobs_by_case(db, &case_id, topic)
+            .await
+            .context("failed to reprocess dead jobs")?;
+        Ok(jobs.iter().map(JobView::from).collect())
     }
     .instrument(span)
     .await
@@ -290,8 +337,14 @@ pub async fn list_artifacts(
     db: &DB,
     case_id: Option<&str>,
     evidence_id: Option<&str>,
+    root_id: Option<&str>,
 ) -> anyhow::Result<Vec<ArtifactView>> {
-    let artifacts = if let Some(evidence_id) = evidence_id {
+    let artifacts = if let Some(root_id) = root_id {
+        let root_id = parse_record_id(root_id)?;
+        meada::db::artifacts::list_artifacts_by_root_evidence(db, &root_id)
+            .await
+            .context("failed to list artifacts by root evidence")?
+    } else if let Some(evidence_id) = evidence_id {
         let evidence_id = parse_record_id(evidence_id)?;
         meada::db::artifacts::list_artifacts_by_evidence(db, &evidence_id)
             .await
@@ -302,7 +355,7 @@ pub async fn list_artifacts(
             .await
             .context("failed to list artifacts by case")?
     } else {
-        bail!("artifacts requires case_id or evidence_id");
+        bail!("artifacts requires case_id, evidence_id, or root_evidence_id");
     };
 
     Ok(artifacts.iter().map(ArtifactView::from).collect())

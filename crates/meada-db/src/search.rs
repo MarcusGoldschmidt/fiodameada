@@ -16,6 +16,8 @@ pub struct SearchMatch {
     pub field: String,
     pub snippet: Option<String>,
     pub artifact_id: Option<String>,
+    pub artifact_group: Option<String>,
+    pub artifact_key: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +44,8 @@ struct EvidenceFtsRow {
 struct ArtifactFtsRow {
     id: RecordId,
     evidence_id: RecordId,
+    artifact_group: String,
+    artifact_key: String,
     search_text: Option<String>,
     score: Option<f64>,
     highlight: Option<String>,
@@ -60,6 +64,8 @@ impl AggregatedHit {
         field: &str,
         snippet: Option<String>,
         artifact_id: Option<String>,
+        artifact_group: Option<String>,
+        artifact_key: Option<String>,
     ) {
         if score > self.score {
             self.score = score;
@@ -68,6 +74,8 @@ impl AggregatedHit {
             field: field.to_string(),
             snippet,
             artifact_id,
+            artifact_group,
+            artifact_key,
         });
     }
 }
@@ -180,7 +188,7 @@ pub async fn search_evidences(
                     score: 0.0,
                     matches: Vec::new(),
                 })
-                .upsert_match(100.0, "hash", snippet, None);
+                .upsert_match(100.0, "hash", snippet, None, None, None);
         }
     }
 
@@ -198,7 +206,7 @@ pub async fn search_evidences(
                 score: 0.0,
                 matches: Vec::new(),
             })
-            .upsert_match(score, "evidence.search_text", snippet, None);
+            .upsert_match(score, "evidence.search_text", snippet, None, None, None);
     }
 
     for row in search_artifact_fts(db, case_id, query).await? {
@@ -222,6 +230,8 @@ pub async fn search_evidences(
                 "artifact.search_text",
                 snippet,
                 Some(record_id_to_string(&row.id)),
+                Some(row.artifact_group.clone()),
+                Some(row.artifact_key.clone()),
             );
     }
 
@@ -312,6 +322,8 @@ async fn search_artifact_fts(
             "SELECT
                 id,
                 evidence_id,
+                artifact_group,
+                artifact_key,
                 search_text,
                 search::score(0) AS score,
                 search::highlight('<mark>', '</mark>', 0) AS highlight

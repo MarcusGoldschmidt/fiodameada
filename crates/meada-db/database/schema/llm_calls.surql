@@ -1,0 +1,33 @@
+DEFINE TABLE llm_call SCHEMAFULL;
+
+DEFINE FIELD case_id ON llm_call TYPE record<case>;
+DEFINE FIELD kind ON llm_call TYPE string;
+DEFINE FIELD provider ON llm_call TYPE string;
+DEFINE FIELD model ON llm_call TYPE string;
+DEFINE FIELD temperature ON llm_call TYPE option<float>;
+DEFINE FIELD prompt ON llm_call TYPE string;
+DEFINE FIELD raw_response ON llm_call TYPE string;
+DEFINE FIELD parsed_output ON llm_call TYPE any DEFAULT {};
+DEFINE FIELD context ON llm_call TYPE any DEFAULT {};
+DEFINE FIELD duration_ms ON llm_call TYPE option<int>;
+DEFINE FIELD error ON llm_call TYPE option<string>;
+DEFINE FIELD trace_id ON llm_call TYPE string;
+DEFINE FIELD seq ON llm_call TYPE int;
+DEFINE FIELD round ON llm_call TYPE option<int>;
+DEFINE FIELD parent_call_id ON llm_call TYPE option<record<llm_call>>;
+DEFINE FIELD root_call_id ON llm_call TYPE option<record<llm_call>>;
+DEFINE FIELD job_id ON llm_call TYPE option<record<job>>;
+DEFINE FIELD artifact_id ON llm_call TYPE option<record<artifact>>;
+DEFINE FIELD evidence_id ON llm_call TYPE option<record<evidence>>;
+DEFINE FIELD chat_message_id ON llm_call TYPE option<record<chat_message>>;
+DEFINE FIELD community_id ON llm_call TYPE option<record<graph_community>>;
+DEFINE FIELD created_at ON llm_call TYPE datetime;
+
+DEFINE INDEX llm_call_case ON llm_call FIELDS case_id;
+DEFINE INDEX llm_call_trace ON llm_call FIELDS trace_id;
+DEFINE INDEX llm_call_case_trace ON llm_call FIELDS case_id, trace_id;
+DEFINE INDEX llm_call_kind ON llm_call FIELDS kind;
+DEFINE INDEX llm_call_job ON llm_call FIELDS job_id;
+DEFINE INDEX llm_call_artifact ON llm_call FIELDS artifact_id;
+DEFINE INDEX llm_call_parent ON llm_call FIELDS parent_call_id;
+DEFINE INDEX llm_call_created ON llm_call FIELDS created_at;

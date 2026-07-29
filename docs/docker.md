@@ -116,12 +116,11 @@ cargo run -p meada-cli -- run \
 
 Web UI do pipeline: http://127.0.0.1:8787
 
-### YAML config
+### YAML config com SurrealDB remoto
 
 ```bash
-cargo run -p meada-cli -- run \
-  --config configs/example.yaml \
-  --data-dir fiodameada-db
+# database.kind: remote no configs/example.yaml (descomente a seção database)
+cargo run -p meada-cli -- run --config configs/example.yaml
 ```
 
 ### Browse / explore após ingestão
@@ -132,12 +131,14 @@ make server DATA_DIR=fiodameada-db
 
 ```bash
 cargo run -p meada-cli -- explore --data-dir fiodameada-db
+# ou, com database no YAML:
+cargo run -p meada-cli -- explore --config configs/example.yaml
 ```
 
 ## Limitações
 
-1. **Dados do meada** ficam em `{data_dir}/db` no host (SurrealKV embutido), **não** no SurrealDB do compose.
-2. **Surrealist** conecta ao servidor SurrealDB standalone — útil para explorar SurrealQL, não para inspecionar dados ingeridos pelo meada.
+1. **Dados do meada** ficam em `{data_dir}/db` no host (SurrealKV embutido) por padrão, **ou** em um servidor SurrealDB remoto quando `database.kind: remote` está no YAML do caso.
+2. **Surrealist** conecta ao servidor SurrealDB standalone — com `database.kind: remote`, o meada usa o mesmo endpoint (`ws://localhost:8000`).
 3. **Iggy** está disponível, mas o CLI ainda usa **SurrealBus** (fila no DB embutido). Integração futura exigiria flags/env no CLI.
 4. **ExifTool** deve estar instalado no host para o metadata extractor.
 5. A porta Iggy padrão no código (`8090`) difere da porta TCP exposta pelo compose (`5100`) — irrelevante hoje, pois o CLI não usa Iggy.

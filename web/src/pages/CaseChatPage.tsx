@@ -103,7 +103,7 @@ export function CaseChatPage() {
       <Breadcrumbs
         items={[
           { label: "Cases", to: "/" },
-          { label: caseData?.name ?? caseId, to: `/cases/${caseId}/status` },
+          { label: caseData?.name ?? caseId, to: `/cases/${caseId}` },
           { label: "Chat" },
         ]}
       />

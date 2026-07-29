@@ -1,41 +1,155 @@
+database:
+  kind: remote
+  url: ws://localhost:8000
+  username: root          # ou SURREALDB_USER no ambiente
+  password: meada         # ou SURREALDB_PASS no ambiente
+  data_dir: ./fiodameada-db
+  namespace: meada
+  database: main
+
+# -----------------------------------------------------------------------------
+# case — identidade do caso de investigação
+# -----------------------------------------------------------------------------
 case:
+  # Obrigatório. Identificador único usado em CLI, API e UI.
   name: emendas
-  description: Parliamentary amendments investigation (./data/emendas)
+
+  # Opcional. Texto livre para exibição; não altera o pipeline.
+  description: Parliamentary amendments investigation (../data/emendas)
+
+  # Metadados livres persistidos no SurrealDB.
+  # As seções extractors: e rag: deste arquivo também são gravadas aqui na criação.
   metadata:
     priority: normal
 
+# -----------------------------------------------------------------------------
+# extractors — habilitar/desabilitar plugins e ajustar opções (opcional)
+#
+# Persistido em case.metadata.extractors. Workers leem em dispatch_evidence e
+# run_extractor. Todos os campos são opcionais; omitidos = habilitados/default.
+#
+# Demais extractors usam defaults (primary, pdf, ocr, html, spreadsheet, office,
+# regex habilitados). Apenas transcription é sobrescrito abaixo.
+# -----------------------------------------------------------------------------
+# extractors:
+#   primary:
+#     # Extractor unificado: um read_bytes por evidência, handlers por MIME.
+#     # false desliga jobs run_extractor { primary }; standalone (ocr, html…) ainda rodam.
+#     enabled: true
+#
+#   metadata:
+#     # Handler ExifTool dentro do primary.
+#     enabled: true
+#
+#   archive:
+#     # ZIP, TAR, GZIP, 7z, RAR → evidências derivadas.
+#     enabled: true
+#     max_entries: 10000
+#     max_entry_bytes: 536870912   # 512 MiB por entrada
+#
+#   pdf:
+#     # Texto e imagens embutidas → evidências derivadas.
+#     enabled: true
+#     extract_text: true
+#     extract_images: true
+#
+#   regex:
+#     # Padrões (CPF, email, URL…) em MIMEs legíveis → artefatos agrupados.
+#     enabled: true
+#     disabled_groups: [bitcoin]
+#     custom_groups:
+#       - id: invoice
+#         group: INVOICE
+#         pattern: 'INV-\d{6}'
+#         post_process: ./scripts/invoice.ts
+#
+#   ocr:
+#     # Tesseract em image/* → text/plain derivada. Requer Tesseract no host.
+#     enabled: true
+#     languages: por+eng
+#     # tessdata_dir: /opt/homebrew/share/tessdata
+#     max_image_bytes: 52428800    # 50 MiB
+#
+#   html:
+#     # text/html → texto limpo + artefato estruturado (title, meta, links).
+#     enabled: true
+#     extract_text: true
+#     extract_structure: true
+#     max_bytes: 10485760          # 10 MiB
+#
+#   spreadsheet:
+#     # xlsx, ods, csv → texto tabular + artefato com abas e células.
+#     enabled: true
+#     extract_text: true
+#     extract_structure: true
+#     max_bytes: 52428800          # 50 MiB
+#     max_sheets: 50
+#     max_rows: 10000
+#     max_cols: 256
+#
+#   office:
+#     # docx, odt → parágrafos + artefato estruturado.
+#     enabled: true
+#     extract_text: true
+#     extract_structure: true
+#     max_bytes: 20971520          # 20 MiB
+
 extractors:
   transcription:
+    # audio/*, video/* via API Whisper-compatible. Requer: docker compose up -d whisper
     enabled: true
     base_url: http://localhost:8001/v1
+    api_key: not-empty
     model: Systran/faster-whisper-small
     language: pt
+    response_format: json
+    max_media_bytes: 104857600   # 100 MiB
+    timeout_secs: 600
 
+# -----------------------------------------------------------------------------
+# rag — chunking, embeddings, retrieval, geração e GraphRAG
+#
+# Persistido em case.metadata.rag. Controla index_embeddings, extract_entities,
+# extract_relations, update_graph, /ask, /retrieve e endpoints de grafo.
+#
+# Com provider=ollama: baixe os modelos antes de indexar (`ollama pull <model>`).
+# O worker usa POST /api/embed (não o legado /api/embeddings).
+# -----------------------------------------------------------------------------
 rag:
   enabled: true
+
   chunking:
     max_tokens: 512
     overlap: 64
+
   embedding:
-    provider: ollama
+    provider: ollama              # mock | ollama
     base_url: http://localhost:11434
     model: nomic-embed-text
     dimensions: 768
+
   retrieval:
     bm25_weight: 1.0
     vector_weight: 1.0
+
   generation:
-    provider: ollama
+    provider: ollama              # mock | ollama
     base_url: http://localhost:11434
     model: gemma4:e4b
     temperature: 0.1
+
   graph:
     enabled: true
     extraction:
-      provider: ollama
+      provider: ollama            # mock | ollama
+      static_enabled: true        # extração determinística (regex/metadata/HTML) antes do LLM
       base_url: http://localhost:11434
       model: gemma4:e4b
       temperature: 0.1
+      investigator:
+        enabled: true             # agente multi-round em extract_relations
+        max_rounds: 5
+        top_k: 5                  # chunks por chamada retrieve_chunks
     communities:
       min_size: 3
       summary_max_tokens: 512
@@ -46,9 +160,13 @@ rag:
       graph_weight: 0.8
       community_weight: 0.6
 
+# -----------------------------------------------------------------------------
+# sources — loaders de coleta (obrigatório, ao menos uma fonte habilitada)
+# -----------------------------------------------------------------------------
 sources:
   - name: emendas
     kind: folder
     path: ../data/emendas
-    copy_blobs: false
+    copy_blobs: false           # true copia arquivos para {data_dir}/blobs
     enabled: true
+    # schedule: "0 */6 * * *"   # persistido; agendamento ainda não implementado

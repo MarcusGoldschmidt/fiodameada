@@ -195,6 +195,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn job_packet_id_matches_claimed_job_record_id() {
+        let (db, bus, case_id) = test_bus(3, 1).await;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+
+        bus.register_consumer::<TestMessage, _>(FnConsumer::new(
+            move |packet: Packet<TestMessage>| {
+                tx.send(packet.id).unwrap();
+                Ok(())
+            },
+        ))
+        .await
+        .unwrap();
+
+        bus.publish(TestMessage {
+            case_id: case_id.clone(),
+            value: "job-id-check".to_string(),
+        })
+        .await
+        .unwrap();
+
+        let packet_id = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(!packet_id.contains('`'));
+
+        let parsed = surrealdb::types::RecordId::parse_simple(&packet_id).unwrap();
+        let case_record_id = surrealdb::types::RecordId::parse_simple(&case_id).unwrap();
+        let jobs = meada_db::jobs::list_jobs_by_case(
+            &db,
+            meada_db::jobs::ListJobsFilter {
+                case_id: &case_record_id,
+                topic: Some(TestMessage::topic()),
+                status: None,
+                limit: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(parsed, jobs[0].id);
+        wait_for_status(&db, JobStatus::Completed, 1).await;
+    }
+
+    #[tokio::test]
     async fn failing_consumer_sends_job_to_dead_after_max_attempts() {
         let (db, bus, case_id) = test_bus(1, 1).await;
 

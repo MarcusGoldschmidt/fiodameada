@@ -1,8 +1,9 @@
-use meada_core::{FatalReason, RuntimeError};
+use meada_core::{FatalReason, IndexEmbeddingsPayloadValue, RuntimeError};
 use meada_db::{evidence_convert, evidences};
 use meada_extractor::DerivedEvidence;
 
 use crate::context::WorkerContext;
+use crate::record_id_to_string;
 use crate::registry::effective_mime;
 use crate::service::dispatch_evidence::enqueue_dispatch_evidence;
 use crate::service::evidence_body_text::body_text_from_derived;
@@ -55,27 +56,17 @@ pub async fn persist_derived_evidences(
                 let evidence = evidences::create_evidence(&ctx.db, input)
                     .await
                     .map_err(RuntimeError::from)?;
-                enqueue_dispatch_evidence(
-                    ctx,
-                    &case_id,
-                    &evidence.id,
-                    Some(&parent_evidence_id),
-                )
-                .await?;
+                enqueue_dispatch_evidence(ctx, &case_id, &evidence.id, Some(&parent_evidence_id))
+                    .await?;
             }
 
             continue;
         }
 
-        if evidences::get_evidence_by_source_key(
-            &ctx.db,
-            &case_id,
-            &source_id,
-            &item.source_key,
-        )
-        .await
-        .map_err(RuntimeError::from)?
-        .is_some()
+        if evidences::get_evidence_by_source_key(&ctx.db, &case_id, &source_id, &item.source_key)
+            .await
+            .map_err(RuntimeError::from)?
+            .is_some()
         {
             continue;
         }
@@ -117,15 +108,17 @@ pub async fn persist_derived_evidences(
             }));
         }
 
-        enqueue_dispatch_evidence(
-            ctx,
-            &case_id,
-            &evidence.id,
-            Some(&parent_evidence_id),
-        )
-        .await?;
+        enqueue_dispatch_evidence(ctx, &case_id, &evidence.id, Some(&parent_evidence_id)).await?;
         if should_index_evidence_mime(evidence.mime_type.as_deref()) {
-            enqueue_index_embeddings(ctx, &case_id, &evidence.id, None).await?;
+            enqueue_index_embeddings(
+                ctx,
+                &case_id,
+                IndexEmbeddingsPayloadValue::Evidence {
+                    case_id: record_id_to_string(&case_id),
+                    evidence_id: record_id_to_string(&evidence.id),
+                },
+            )
+            .await?;
         }
     }
 
@@ -138,11 +131,11 @@ mod tests {
 
     use bytes::Bytes;
     use chrono::Utc;
+    use meada_bus::Message;
     use meada_core::{
         ContentHash, CreateCaseInput, CreateEvidenceInput, CreateSourceInput, SourceConfig,
     };
-    use meada_bus::Message;
-    use meada_db::{cases, connect, evidences, sources, DbConfig};
+    use meada_db::{DbConfig, cases, connect, evidences, sources};
     use meada_extractor::{DerivedEvidence, DerivedEvidenceContent};
     use meada_storage::{MemoryStorage, StorageService};
 
@@ -248,7 +241,12 @@ mod tests {
         assert_eq!(child.parent_evidence_id, Some(parent.id.clone()));
         assert_eq!(child.mime_type.as_deref(), Some("application/pdf"));
         assert!(child.storage_key.as_ref().unwrap().starts_with("blobs/"));
-        assert!(storage.exists(child.storage_key.as_ref().unwrap()).await.unwrap());
+        assert!(
+            storage
+                .exists(child.storage_key.as_ref().unwrap())
+                .await
+                .unwrap()
+        );
 
         let mut response = db
             .query("SELECT * FROM job WHERE topic = $topic")
@@ -261,10 +259,7 @@ mod tests {
         let child_id = record_id_to_string(&child.id);
         assert!(
             dispatch_jobs.iter().any(|job| {
-                job.payload
-                    .get("evidence_id")
-                    .and_then(|v| v.as_str())
-                    == Some(child_id.as_str())
+                job.payload.get("evidence_id").and_then(|v| v.as_str()) == Some(child_id.as_str())
             }),
             "expected dispatch_evidence job for child evidence"
         );

@@ -1,25 +1,23 @@
 services:
   clickstack:
     image: clickhouse/clickstack-local:latest
-    container_name: meada-clickstack
     restart: unless-stopped
     ports:
       - "8080:8080"
       - "4317:4317"
       - "4318:4318"
     volumes:
-      - clickstack-db:/data/db
-      - clickstack-ch:/var/lib/clickhouse
-      - clickstack-ch-logs:/var/log/clickhouse-server
+      - ./docker/clickstack-db:/data/db
+      - ./docker/clickstack-ch:/var/lib/clickhouse
+      - ./docker/clickstack-ch-logs:/var/log/clickhouse-server
 
   surrealdb:
     image: surrealdb/surrealdb:latest
-    container_name: meada-surrealdb
     restart: unless-stopped
     ports:
       - "8000:8000"
     volumes:
-      - surrealdb-data:/data
+      - ./docker/surrealdb-data:/data
     command:
       - start
       - --log
@@ -29,8 +27,10 @@ services:
       - --pass
       - ${SURREALDB_PASS:-meada}
       - rocksdb:/data/database.db
+    networks:
+      - meada
     healthcheck:
-      test: ["CMD", "/surreal", "isready", "--conn", "http://localhost:8000"]
+      test: [ "CMD", "/surreal", "isready", "--conn", "http://localhost:8000" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -38,17 +38,14 @@ services:
 
   surrealist:
     image: surrealdb/surrealist:latest
-    container_name: meada-surrealist
     restart: unless-stopped
+    networks:
+      - meada
     ports:
-      - "3080:80"
-    depends_on:
-      surrealdb:
-        condition: service_healthy
+      - "3080:8080"
 
   iggy:
     image: apache/iggy:latest
-    container_name: meada-iggy
     restart: unless-stopped
     cap_add:
       - SYS_NICE
@@ -73,18 +70,17 @@ services:
       - "3010:80"
       - "5100:3000"
     volumes:
-      - iggy-data:/iggy/local_data
+      - ./docker/iggy-data:/iggy/local_data
 
   whisper:
     image: ghcr.io/speaches-ai/speaches:latest-cpu
-    container_name: meada-whisper
     restart: unless-stopped
     ports:
       - "8001:8000"
     volumes:
-      - ./data/whisper:/home/ubuntu/.cache/huggingface/hub
+      - ./docker/whisper:/home/ubuntu/.cache/huggingface/hub
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8000/health"]
+      test: [ "CMD", "curl", "--fail", "http://localhost:8000/health" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -92,18 +88,12 @@ services:
 
   ollama:
     image: ollama/ollama:latest
-    container_name: meada-ollama
     restart: unless-stopped
     ports:
       - "11434:11434"
     volumes:
-      - ollama-data:/root/.ollama
+      - ./docker/ollama-data:/root/.ollama
 
-volumes:
-  clickstack-db:
-  clickstack-ch:
-  clickstack-ch-logs:
-  surrealdb-data:
-  iggy-data:
-  ollama-data:
-
+networks:
+  meada:
+    driver: bridge

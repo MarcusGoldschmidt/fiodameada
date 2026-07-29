@@ -1,246 +1,227 @@
-# Configuração de caso do Fio da Meada.
+# =============================================================================
+# Configuração de caso — Fio da Meada
+# =============================================================================
 #
-# Uso:
-#   meada run --config configs/example.yaml --data-dir ./fiodameada-db
+# Comandos:
 #
-# Seções omitidas usam defaults: todos os extractors habilitados, RAG habilitado com provider mock.
-# Paths relativos (sources, post_process, scripts) resolvem em relação ao diretório deste arquivo.
-# Alterações na config não recarregam em caliente — recrie o caso ou atualize metadata manualmente.
+#   meada run --config configs/example.yaml
+#   meada explore --config configs/example.yaml
+#
+# Flags opcionais:
+#
+#   --data-dir ./fiodameada-db   fallback quando database.data_dir está omitido
+#   --no-tui                     saída em texto (sem TUI)
+#   --no-serve-ui                desliga HTTP + web UI (porta 8787)
+#
+# Precedência:
+#   database.data_dir no YAML > --data-dir da CLI > default fiodameada-db
+#
+# Paths relativos (database.data_dir, sources, post_process, scripts) resolvem
+# em relação ao diretório deste arquivo.
+#
+# Seções omitidas usam defaults: extractors habilitados, RAG com provider mock.
+# Alterações não recarregam em caliente — recrie o caso ou atualize metadata.
+#
+# Documentação: docs/config.md
 
-# ---------------------------------------------------------------------------
-# case — identidade e metadados do caso de investigação
-# ---------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# database — SurrealDB e armazenamento de blobs (opcional)
+#
+# Controla onde os dados do pipeline ficam:
+#   local  → SurrealKV embutido em {data_dir}/db + blobs em {data_dir}/blobs
+#   remote → servidor SurrealDB via WebSocket; blobs continuam locais em data_dir
+#
+# meada run e meada explore leem esta seção quando passam --config.
+# -----------------------------------------------------------------------------
+database:
+  # local | remote
+  kind: local
+
+  # Raiz de dados. Sobrescreve --data-dir da CLI quando definido aqui.
+  # local:  cria {data_dir}/db (SurrealKV) e {data_dir}/blobs
+  # remote: apenas {data_dir}/blobs; o DB fica no servidor
+  data_dir: ./fiodameada-db
+
+  # Namespace e database SurrealDB. Defaults: meada / main
+  namespace: meada
+  database: main
+
+# --- Alternativa: SurrealDB remoto (docker compose) -------------------------
+# Descomente o bloco abaixo e comente/remova o database: kind: local acima.
+#
+# database:
+#   kind: remote
+#   url: ws://localhost:8000
+#   username: root          # ou SURREALDB_USER no ambiente
+#   password: meada         # ou SURREALDB_PASS no ambiente
+#   data_dir: ./fiodameada-db
+#   namespace: meada
+#   database: main
+#
+# Requer: docker compose up -d surrealdb
+# Credenciais padrão do compose: root / meada (ver .env.example)
+
+# -----------------------------------------------------------------------------
+# case — identidade do caso de investigação
+# -----------------------------------------------------------------------------
 case:
-  # Identificador do caso (obrigatório). Usado em CLI, API e UI; deve ser único na instalação.
+  # Obrigatório. Identificador único usado em CLI, API e UI.
   name: example-case
-  # Descrição humana para exibição. Opcional; não altera o pipeline.
+
+  # Opcional. Texto livre para exibição; não altera o pipeline.
   description: Example investigation case
-  # Metadados livres persistidos no SurrealDB. Valores arbitrários para triagem/organização.
-  # As seções extractors: e rag: deste arquivo também são gravadas aqui na criação do caso.
+
+  # Metadados livres persistidos no SurrealDB.
+  # As seções extractors: e rag: deste arquivo também são gravadas aqui na criação.
   metadata:
     priority: normal
 
-# ---------------------------------------------------------------------------
-# extractors — habilitar/desabilitar extractors e ajustar opções (opcional)
-# Persistido em case.metadata.extractors. Todos os campos são opcionais.
-# ---------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# extractors — habilitar/desabilitar plugins e ajustar opções (opcional)
+#
+# Persistido em case.metadata.extractors. Workers leem em dispatch_evidence e
+# run_extractor. Todos os campos são opcionais; omitidos = habilitados/default.
+# -----------------------------------------------------------------------------
 # extractors:
-#   # Extractor unificado: um read_bytes por evidência, handlers internos por MIME.
-#   # Default: enabled true. false desliga jobs run_extractor { primary }; standalone (ocr, html…) ainda rodam.
 #   primary:
+#     # Extractor unificado: um read_bytes por evidência, handlers por MIME.
+#     # false desliga jobs run_extractor { primary }; standalone (ocr, html…) ainda rodam.
 #     enabled: true
 #
-#   # Handler ExifTool dentro do primary (ou standalone em testes).
-#   # Default: enabled true. false pula extração de metadados EXIF/XMP.
 #   metadata:
+#     # Handler ExifTool dentro do primary.
 #     enabled: true
 #
-#   # Extrai entradas de ZIP, TAR, GZIP, 7z, RAR como evidências derivadas.
 #   archive:
-#     # Default: true. false ignora arquivos compactados no primary.
+#     # ZIP, TAR, GZIP, 7z, RAR → evidências derivadas.
 #     enabled: true
-#     # Máximo de entradas por invocação. Default: 10000. Reduzir limita explosão de derivadas.
 #     max_entries: 10000
-#     # Tamanho máximo descomprimido por entrada (bytes). Default: 536870912 (512 MiB).
-#     max_entry_bytes: 536870912
+#     max_entry_bytes: 536870912   # 512 MiB por entrada
 #
-#   # Extrai texto e imagens embutidas de PDFs como evidências derivadas.
 #   pdf:
-#     # Default: true. false pula processamento de application/pdf no primary.
+#     # Texto e imagens embutidas → evidências derivadas.
 #     enabled: true
-#     # Emite evidência derivada text/plain. Default: true. false mantém só imagens (se habilitadas).
 #     extract_text: true
-#     # Emite evidências derivadas image/*. Default: true. false mantém só texto (se habilitado).
 #     extract_images: true
 #
-#   # Busca padrões (CPF, email, URL…) em MIMEs legíveis; produz artefatos agrupados.
 #   regex:
-#     # Default: true. false desliga regex no primary para text/*, JSON, XML, etc.
+#     # Padrões (CPF, email, URL…) em MIMEs legíveis → artefatos agrupados.
 #     enabled: true
-#     # IDs de grupos builtin ou custom a ignorar. Default: []. Ex.: bitcoin, cpf, invoice.
 #     disabled_groups: [bitcoin]
-#     # Padrões adicionais além dos builtin.
 #     custom_groups:
-#       - # Identificador único do grupo; pode ser listado em disabled_groups.
-#         id: invoice
-#         # Nome do artifact_group nos artefatos produzidos.
+#       - id: invoice
 #         group: INVOICE
-#         # Expressão regular Rust (regex crate).
 #         pattern: 'INV-\d{6}'
-#         # Script Deno opcional de normalização; path relativo ao diretório deste YAML.
 #         post_process: ./scripts/invoice.ts
 #
-#   # OCR de imagens (image/*) via Tesseract; emite text/plain derivada.
 #   ocr:
-#     # Default: true. false pula job ocr para imagens nativas ou derivadas de PDF/archive.
+#     # Tesseract em image/* → text/plain derivada. Requer Tesseract no host.
 #     enabled: true
-#     # Idiomas Tesseract separados por +. Default: por+eng. Alterar afeta precisão do OCR.
 #     languages: por+eng
-#     # Diretório tessdata customizado. Default: instalação do sistema. Ex.: /opt/homebrew/share/tessdata
 #     # tessdata_dir: /opt/homebrew/share/tessdata
-#     # Tamanho máximo da imagem (bytes). Default: 52428800 (50 MiB). Imagens maiores são ignoradas.
-#     max_image_bytes: 52428800
+#     max_image_bytes: 52428800    # 50 MiB
 #
-#   # Parse de text/html: emite texto limpo e artefato estruturado (title, meta, links).
 #   html:
-#     # Default: true. false pula job html para MIME text/html.
+#     # text/html → texto limpo + artefato estruturado (title, meta, links).
 #     enabled: true
-#     # Emite derivada text/plain para regex/FTS. Default: true. false mantém só artefato estruturado.
 #     extract_text: true
-#     # Emite artefato html:document. Default: true. false mantém só texto (se habilitado).
 #     extract_structure: true
-#     # Tamanho máximo do HTML a parsear (bytes). Default: 10485760 (10 MiB).
-#     max_bytes: 10485760
+#     max_bytes: 10485760          # 10 MiB
 #
-#   # Parse de planilhas (xlsx, ods, csv): texto tabular + artefato com abas e células.
 #   spreadsheet:
-#     # Default: true. false pula job spreadsheet para MIMEs de planilha.
+#     # xlsx, ods, csv → texto tabular + artefato com abas e células.
 #     enabled: true
-#     # Emite derivada text/plain. Default: true. Com extract_text, primary não roda regex no CSV cru.
 #     extract_text: true
-#     # Emite artefato spreadsheet:document. Default: true.
 #     extract_structure: true
-#     # Tamanho máximo do arquivo (bytes). Default: 52428800 (50 MiB).
-#     max_bytes: 52428800
-#     # Máximo de abas por workbook. Default: 50.
+#     max_bytes: 52428800          # 50 MiB
 #     max_sheets: 50
-#     # Máximo de linhas por aba. Default: 10000.
 #     max_rows: 10000
-#     # Máximo de colunas por linha. Default: 256.
 #     max_cols: 256
 #
-#   # Parse de documentos Office (docx, odt): parágrafos + artefato estruturado.
 #   office:
-#     # Default: true. false pula job office para docx/odt.
+#     # docx, odt → parágrafos + artefato estruturado.
 #     enabled: true
-#     # Emite derivada text/plain para regex/FTS. Default: true.
 #     extract_text: true
-#     # Emite artefato office:document. Default: true.
 #     extract_structure: true
-#     # Tamanho máximo do documento (bytes). Default: 20971520 (20 MiB).
-#     max_bytes: 20971520
+#     max_bytes: 20971520          # 20 MiB
 #
-#   # Transcrição de áudio/vídeo via API Whisper-compatible (ex.: Speaches em localhost:8001).
 #   transcription:
-#     # Default: false. true enfileira job transcription para MIMEs audio/* e video/*.
+#     # audio/*, video/* via API Whisper-compatible. Default: disabled.
 #     enabled: false
-#     # URL base da API. Default: http://localhost:8001/v1
 #     base_url: http://localhost:8001/v1
-#     # Chave de API (Speaches aceita qualquer valor não vazio). Default: not-empty
 #     api_key: not-empty
-#     # Modelo Whisper. Default: Systran/faster-whisper-small
 #     model: Systran/faster-whisper-small
-#     # Idioma da transcrição (ISO 639-1). Default: pt
 #     language: pt
-#     # Formato da resposta da API. Default: json
 #     response_format: json
-#     # Tamanho máximo do arquivo de mídia (bytes). Default: 104857600 (100 MiB).
-#     max_media_bytes: 104857600
-#     # Timeout HTTP em segundos. Default: 600 (10 min).
+#     max_media_bytes: 104857600   # 100 MiB
 #     timeout_secs: 600
 
-# ---------------------------------------------------------------------------
-# rag — chunking, embeddings, retrieval híbrido, geração e GraphRAG (opcional)
-# Persistido em case.metadata.rag. Controla index_embeddings, extract_entities, /ask, /retrieve.
-# ---------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# rag — chunking, embeddings, retrieval, geração e GraphRAG (opcional)
+#
+# Persistido em case.metadata.rag. Controla index_embeddings, extract_entities,
+# /ask, /retrieve e endpoints de grafo.
+# -----------------------------------------------------------------------------
 # rag:
-#   # Liga/desliga toda a cadeia RAG (chunks, embeddings, entidades, grafo). Default: true.
 #   enabled: true
 #
 #   chunking:
-#     # Tamanho máximo de cada chunk em tokens. Default: 512. Menor = chunks mais granulares.
 #     max_tokens: 512
-#     # Sobreposição entre chunks consecutivos (tokens). Default: 64. Maior preserva contexto nas bordas.
 #     overlap: 64
 #
 #   embedding:
-#     # Provider de embeddings: mock (testes) | ollama. Default: mock
-#     provider: mock
-#     # URL do Ollama quando provider=ollama. Default: http://localhost:11434
+#     provider: mock              # mock | ollama
 #     base_url: http://localhost:11434
-#     # Modelo de embedding. Default: nomic-embed-text
 #     model: nomic-embed-text
-#     # Dimensão do vetor (deve coincidir com o modelo). Default: 768
 #     dimensions: 768
 #
 #   retrieval:
-#     # Peso do BM25 (busca por palavra-chave) no score híbrido. Default: 1.0
 #     bm25_weight: 1.0
-#     # Peso da similaridade vetorial no score híbrido. Default: 1.0
 #     vector_weight: 1.0
 #
 #   generation:
-#     # Provider de geração para /ask: mock | ollama. Default: mock
-#     provider: mock
-#     # URL do Ollama quando provider=ollama. Default: http://localhost:11434
+#     provider: mock              # mock | ollama
 #     base_url: http://localhost:11434
-#     # Modelo de chat. Default: llama3.2
 #     model: llama3.2
-#     # Temperatura da geração (0 = determinístico). Default: 0.1
 #     temperature: 0.1
 #
 #   graph:
-#     # Liga/desliga GraphRAG (entidades, relações, comunidades). Default: true
 #     enabled: true
-#
 #     extraction:
-#       # Provider de extração de entidades/relações: mock | ollama. Default: mock
-#       provider: mock
-#       # URL do Ollama quando provider=ollama. Default: http://localhost:11434
+#       provider: mock            # mock | ollama
 #       base_url: http://localhost:11434
-#       # Modelo para extração estruturada. Default: llama3.2
 #       model: llama3.2
-#       # Temperatura da extração. Default: 0.1
 #       temperature: 0.1
-#
 #     communities:
-#       # Tamanho mínimo de uma comunidade no grafo. Default: 3
 #       min_size: 3
-#       # Máximo de tokens no sumário de cada comunidade. Default: 512
 #       summary_max_tokens: 512
-#
 #     retrieval:
-#       # Profundidade de traversal no grafo (hops). Default: 2
 #       graph_hops: 2
-#       # Quantas comunidades retornar no retrieve global. Default: 3
 #       community_top_k: 3
-#       # Peso dos chunks no score hybrid_graph. Default: 1.0
 #       chunk_weight: 1.0
-#       # Peso do contexto de grafo (entidades/relações). Default: 0.8
 #       graph_weight: 0.8
-#       # Peso dos sumários de comunidade. Default: 0.6
 #       community_weight: 0.6
 
-# ---------------------------------------------------------------------------
-# sources — loaders que coletam evidências (obrigatório, ao menos uma fonte)
-# ---------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
+# sources — loaders de coleta (obrigatório, ao menos uma fonte habilitada)
+# -----------------------------------------------------------------------------
 sources:
-  # Nome único da fonte no caso. Usado em monitoramento e API.
   - name: main-folder
-    # Tipo de loader: folder (filesystem) ou runtime (script Deno/JS).
     kind: folder
-    # Diretório a varrer. Path relativo resolve em relação ao diretório deste YAML.
     path: ./data/emendas
-    # false mantém referência ao path original; true copia blobs para storage local. Default: false
-    copy_blobs: false
-    # false pula esta fonte no meada run. Default: true
+    copy_blobs: false           # true copia arquivos para {data_dir}/blobs
     enabled: true
-    # Expressão de agendamento (persistida; execução periódica ainda não implementada no worker).
-    # schedule: "0 */6 * * *"
+    # schedule: "0 */6 * * *"   # persistido; agendamento ainda não implementado
 
   - name: attachments
     kind: folder
     path: ./data/anexos
     enabled: true
 
-  # Exemplo de fonte runtime (loader customizado em Deno/JS):
+  # Fonte runtime — loader customizado em Deno/JS:
   # - name: web-loader
   #   kind: runtime
-  #   # Arquivo do loader exportando default. Path relativo ao diretório deste YAML.
   #   script: ./loaders/web.ts
-  #   # Parâmetros em JSON externo (alternativa a params inline).
   #   params_file: ./loaders/web-params.json
-  #   # Parâmetros inline (alternativa a params_file; params_file tem precedência se ambos existirem).
-  #   # params:
-  #   #   plp_ids: ["12345"]
+  #   # params: { plp_ids: ["12345"] }   # alternativa a params_file
   #   enabled: true

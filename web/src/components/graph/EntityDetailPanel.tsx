@@ -8,9 +8,15 @@ interface EntityDetailPanelProps {
   caseId: string;
   entityId: string | null;
   onClose: () => void;
+  onFocusNeighborhood?: () => void;
 }
 
-export function EntityDetailPanel({ caseId, entityId, onClose }: EntityDetailPanelProps) {
+export function EntityDetailPanel({
+  caseId,
+  entityId,
+  onClose,
+  onFocusNeighborhood,
+}: EntityDetailPanelProps) {
   const [detail, setDetail] = useState<EntityDetailView | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +63,16 @@ export function EntityDetailPanel({ caseId, entityId, onClose }: EntityDetailPan
         </button>
       </div>
 
+      {onFocusNeighborhood && (
+        <button
+          type="button"
+          onClick={onFocusNeighborhood}
+          className="mb-3 w-full rounded border border-violet-800/60 bg-violet-950/40 px-3 py-1.5 text-xs text-violet-200 hover:border-violet-600"
+        >
+          Focar vizinhança
+        </button>
+      )}
+
       {loading && <p className="text-sm text-slate-400">Carregando detalhes…</p>}
       {error && <p className="text-sm text-red-400">{error}</p>}
 
@@ -82,9 +98,14 @@ export function EntityDetailPanel({ caseId, entityId, onClose }: EntityDetailPan
                     key={mention.id}
                     className="rounded border border-slate-800 bg-slate-950/60 p-2"
                   >
-                    <p className="text-slate-300">{mention.span_text}</p>
+                    {mention.span_text && (
+                      <p className="text-slate-300">{mention.span_text}</p>
+                    )}
                     <p className="mt-1 text-xs text-slate-500">
-                      confiança {(mention.confidence * 100).toFixed(0)}% · {mention.extractor}
+                      {mention.confidence != null && (
+                        <>confiança {(mention.confidence * 100).toFixed(0)}% · </>
+                      )}
+                      {mention.extractor}
                     </p>
                     {mention.evidence_id && (
                       <Link
@@ -92,6 +113,14 @@ export function EntityDetailPanel({ caseId, entityId, onClose }: EntityDetailPan
                         className="mt-1 inline-block text-xs text-cyan-400 hover:text-cyan-300"
                       >
                         Ver evidência
+                      </Link>
+                    )}
+                    {mention.root_evidence_id && (
+                      <Link
+                        to={`/evidences/${mention.root_evidence_id}`}
+                        className="mt-1 inline-block text-xs text-cyan-400 hover:text-cyan-300"
+                      >
+                        Ver evidência raiz
                       </Link>
                     )}
                   </li>

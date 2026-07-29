@@ -4,17 +4,18 @@ use axum::{
     extract::{Path, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{get, post},
 };
 use meada_api::{
     ask_case, case_status, clear_chat_messages, content_disposition, get_artifact, get_case,
     get_entity_detail, get_evidence_detail, get_extractor_run_detail, get_job_detail,
-    get_loader_pagination_detail, get_source, get_subgraph, list_artifacts, list_cases,
-    list_chat_messages, list_communities, list_entities, list_evidences, list_jobs, list_relations,
-    list_sources, open_evidence_content, parse_entity_id, retrieve_chunks, search_evidences,
-    send_chat_message, to_chunk_hit_views, to_graph_context_views,
+    get_llm_call, get_llm_trace, get_loader_pagination_detail, get_source, get_subgraph,
+    list_artifacts, list_cases, list_case_llm_calls, list_case_llm_traces, list_chat_messages,
+    list_communities, list_entities, list_evidences, list_jobs, list_relations, list_sources,
+    open_evidence_content, parse_entity_id, reprocess_dead_jobs, reprocess_job, retrieve_chunks,
+    search_evidences, send_chat_message, to_chunk_hit_views, to_graph_context_views,
 };
-use meada_core::{ListRelationsFilter, RetrieveRequest};
+use meada_core::{ListRelationsFilter, LlmCallFilter, LlmTraceFilter, RetrieveRequest};
 use meada_worker::parse_record_id;
 use serde::Serialize;
 use serde_json::json;
@@ -42,17 +43,32 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/artifacts/{id}", get(artifact_by_id))
         .route("/api/v1/jobs", get(jobs))
         .route("/api/v1/jobs/{id}", get(job_by_id))
-        .route("/api/v1/loader-paginations/{id}", get(loader_pagination_by_id))
+        .route("/api/v1/jobs/{id}/reprocess", post(job_reprocess))
+        .route(
+            "/api/v1/cases/{id}/jobs/reprocess-dead",
+            post(case_reprocess_dead_jobs),
+        )
+        .route(
+            "/api/v1/loader-paginations/{id}",
+            get(loader_pagination_by_id),
+        )
         .route("/api/v1/extractor-runs/{id}", get(extractor_run_by_id))
         .route("/api/v1/search", get(search))
         .route("/api/v1/cases/{id}/retrieve", post(retrieve))
         .route("/api/v1/cases/{id}/ask", post(ask))
-        .route("/api/v1/cases/{id}/chat/messages", get(chat_messages).post(chat_send).delete(chat_clear))
+        .route(
+            "/api/v1/cases/{id}/chat/messages",
+            get(chat_messages).post(chat_send).delete(chat_clear),
+        )
         .route("/api/v1/cases/{id}/entities", get(case_entities))
         .route("/api/v1/cases/{id}/entities/{eid}", get(case_entity_by_id))
         .route("/api/v1/cases/{id}/relations", get(case_relations))
         .route("/api/v1/cases/{id}/graph/subgraph", get(case_subgraph))
         .route("/api/v1/cases/{id}/communities", get(case_communities))
+        .route("/api/v1/cases/{id}/llm-calls", get(case_llm_calls))
+        .route("/api/v1/cases/{id}/llm-traces", get(case_llm_traces))
+        .route("/api/v1/llm-calls/{id}", get(llm_call_by_id))
+        .route("/api/v1/llm-traces/{trace_id}", get(llm_trace_by_id))
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -117,6 +133,7 @@ struct EvidencesQuery {
     case_id: Option<String>,
     source_id: Option<String>,
     parent_evidence_id: Option<String>,
+    root_evidence_id: Option<String>,
     roots_only: Option<bool>,
     limit: Option<u32>,
     offset: Option<u32>,
@@ -131,6 +148,7 @@ async fn evidences(
         query.case_id.as_deref(),
         query.source_id.as_deref(),
         query.parent_evidence_id.as_deref(),
+        query.root_evidence_id.as_deref(),
         query.roots_only.unwrap_or(false),
         query.limit,
         query.offset,
@@ -151,15 +169,13 @@ async fn evidence_by_id(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let view = get_evidence_detail(&state.db, &id)
-        .await
-        .map_err(|err| {
-            if err.to_string().contains("not found") {
-                ApiError::not_found(err.to_string())
-            } else {
-                ApiError::internal(err)
-            }
-        })?;
+    let view = get_evidence_detail(&state.db, &id).await.map_err(|err| {
+        if err.to_string().contains("not found") {
+            ApiError::not_found(err.to_string())
+        } else {
+            ApiError::internal(err)
+        }
+    })?;
     Ok(Json(serde_json::to_value(view).unwrap()))
 }
 
@@ -208,6 +224,7 @@ async fn evidence_content(
 struct ArtifactsQuery {
     case_id: Option<String>,
     evidence_id: Option<String>,
+    root_evidence_id: Option<String>,
 }
 
 async fn artifacts(
@@ -218,6 +235,7 @@ async fn artifacts(
         &state.db,
         query.case_id.as_deref(),
         query.evidence_id.as_deref(),
+        query.root_evidence_id.as_deref(),
     )
     .await
     .map_err(|err| {
@@ -235,15 +253,13 @@ async fn artifact_by_id(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let view = get_artifact(&state.db, &id)
-        .await
-        .map_err(|err| {
-            if err.to_string().contains("not found") {
-                ApiError::not_found(err.to_string())
-            } else {
-                ApiError::internal(err)
-            }
-        })?;
+    let view = get_artifact(&state.db, &id).await.map_err(|err| {
+        if err.to_string().contains("not found") {
+            ApiError::not_found(err.to_string())
+        } else {
+            ApiError::internal(err)
+        }
+    })?;
     Ok(Json(serde_json::to_value(view).unwrap()))
 }
 
@@ -273,16 +289,54 @@ async fn job_by_id(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let view = get_job_detail(&state.db, &id)
-        .await
-        .map_err(|err| {
-            if err.to_string().contains("not found") {
-                ApiError::not_found(err.to_string())
-            } else {
-                ApiError::internal(err)
-            }
-        })?;
+    let view = get_job_detail(&state.db, &id).await.map_err(|err| {
+        if err.to_string().contains("not found") {
+            ApiError::not_found(err.to_string())
+        } else {
+            ApiError::internal(err)
+        }
+    })?;
     Ok(Json(serde_json::to_value(view).unwrap()))
+}
+
+async fn job_reprocess(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let view = reprocess_job(&state.db, &id).await.map_err(job_api_error)?;
+    Ok(Json(serde_json::to_value(view).unwrap()))
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct ReprocessDeadJobsQuery {
+    topic: Option<String>,
+}
+
+async fn case_reprocess_dead_jobs(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(query): Query<ReprocessDeadJobsQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let views = reprocess_dead_jobs(&state.db, &id, query.topic.as_deref())
+        .await
+        .map_err(job_api_error)?;
+    Ok(Json(json!({
+        "jobs": views,
+        "count": views.len(),
+    })))
+}
+
+fn job_api_error(err: anyhow::Error) -> ApiError {
+    let message = err.to_string();
+    if message.contains("not found") || message.contains("not dead") {
+        if message.contains("not found") {
+            ApiError::not_found(message)
+        } else {
+            ApiError::bad_request(message)
+        }
+    } else {
+        ApiError::internal(err)
+    }
 }
 
 async fn loader_pagination_by_id(
@@ -365,12 +419,10 @@ async fn retrieve(
                 ApiError::internal(err)
             }
         })?;
-    Ok(Json(
-        serde_json::json!({
-            "hits": to_chunk_hit_views(response.clone()),
-            "graph_context": to_graph_context_views(&response),
-        }),
-    ))
+    Ok(Json(serde_json::json!({
+        "hits": to_chunk_hit_views(response.clone()),
+        "graph_context": to_graph_context_views(&response),
+    })))
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -384,13 +436,9 @@ async fn case_entities(
     Query(query): Query<EntitiesQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
-    let views = list_entities(
-        &state.db,
-        &case_id,
-        query.entity_type.as_deref(),
-    )
-    .await
-    .map_err(ApiError::internal)?;
+    let views = list_entities(&state.db, &case_id, query.entity_type.as_deref())
+        .await
+        .map_err(ApiError::internal)?;
     Ok(Json(serde_json::to_value(views).unwrap()))
 }
 
@@ -420,7 +468,9 @@ async fn case_relations(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
     let filter = ListRelationsFilter {
-        kind: query.kind.and_then(|value| serde_json::from_value(json!(value)).ok()),
+        kind: query
+            .kind
+            .and_then(|value| serde_json::from_value(json!(value)).ok()),
         review_status: query
             .review_status
             .and_then(|value| serde_json::from_value(json!(value)).ok()),
@@ -465,6 +515,52 @@ async fn case_communities(
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(serde_json::to_value(views).unwrap()))
+}
+
+async fn case_llm_calls(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(filter): Query<LlmCallFilter>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let views = list_case_llm_calls(&state.db, &case_id, filter)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::to_value(views).unwrap()))
+}
+
+async fn case_llm_traces(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(filter): Query<LlmTraceFilter>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let case_id = parse_record_id(&id).map_err(|err| ApiError::bad_request(err.to_string()))?;
+    let views = list_case_llm_traces(&state.db, &case_id, filter)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(serde_json::to_value(views).unwrap()))
+}
+
+async fn llm_call_by_id(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let view = get_llm_call(&state.db, &id)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::not_found("llm call not found"))?;
+    Ok(Json(serde_json::to_value(view).unwrap()))
+}
+
+async fn llm_trace_by_id(
+    State(state): State<AppState>,
+    Path(trace_id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let view = get_llm_trace(&state.db, &trace_id)
+        .await
+        .map_err(ApiError::internal)?
+        .ok_or_else(|| ApiError::not_found("llm trace not found"))?;
+    Ok(Json(serde_json::to_value(view).unwrap()))
 }
 
 async fn ask(

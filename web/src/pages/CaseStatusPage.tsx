@@ -37,7 +37,7 @@ export function CaseStatusPage() {
       <Breadcrumbs
         items={[
           { label: "Cases", to: "/" },
-          { label: caseView?.name ?? "…" },
+          { label: caseView?.name ?? "…", to: `/cases/${encodeURIComponent(caseId)}` },
         ]}
         loading={!caseView}
       />

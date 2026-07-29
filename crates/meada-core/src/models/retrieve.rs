@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::GraphContextHit;
+use super::{LlmCallContext, LlmCallDraft};
 use crate::models::Chunk;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +89,10 @@ pub struct AskToolingView {
 pub struct ChatAskResult {
     pub answer: RagAnswerView,
     pub tooling: AskToolingView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_call: Option<LlmCallDraft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_context: Option<LlmCallContext>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

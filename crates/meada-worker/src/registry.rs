@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
+use archive_extractor::ArchiveExtractor;
 use folder_loader::FolderLoader;
+use html_extractor::HtmlExtractor;
 use meada_core::{
     Evidence, ExtractorKind, ExtractorsConfig, SourceConfig, is_office_document_mime,
     is_spreadsheet_mime, is_text_mime, normalize_mime, office_mime_from_extension,
@@ -8,15 +10,13 @@ use meada_core::{
 use meada_extractor::Extractor;
 use meada_loader::Loader;
 use meada_storage::StorageService;
-use archive_extractor::ArchiveExtractor;
 use metadata_extractor::MetadataExtractor;
+use ocr_extractor::OcrExtractor;
+use office_extractor::OfficeExtractor;
 use pdf_extractor::PdfExtractor;
 use primary_extractor::PrimaryExtractor;
 use regex_extractor::RegexExtractor;
-use ocr_extractor::OcrExtractor;
-use html_extractor::HtmlExtractor;
 use spreadsheet_extractor::SpreadsheetExtractor;
-use office_extractor::OfficeExtractor;
 use transcription_extractor::TranscriptionExtractor;
 
 pub fn resolve_loader(config: &SourceConfig) -> anyhow::Result<Box<dyn Loader>> {
@@ -36,31 +36,16 @@ pub fn resolve_extractor(
     config: &ExtractorsConfig,
 ) -> anyhow::Result<Box<dyn Extractor>> {
     match kind {
-        ExtractorKind::Primary => Ok(Box::new(PrimaryExtractor::new(
-            storage,
-            config.clone(),
-        ))),
+        ExtractorKind::Primary => Ok(Box::new(PrimaryExtractor::new(storage, config.clone()))),
         ExtractorKind::Metadata => Ok(Box::new(MetadataExtractor::new(storage))),
         ExtractorKind::Archive => Ok(Box::new(ArchiveExtractor::new(
             storage,
             config.archive.clone(),
         ))),
-        ExtractorKind::Pdf => Ok(Box::new(PdfExtractor::new(
-            storage,
-            config.pdf.clone(),
-        ))),
-        ExtractorKind::Regex => Ok(Box::new(RegexExtractor::new(
-            storage,
-            config.regex.clone(),
-        ))),
-        ExtractorKind::Ocr => Ok(Box::new(OcrExtractor::new(
-            storage,
-            config.ocr.clone(),
-        ))),
-        ExtractorKind::Html => Ok(Box::new(HtmlExtractor::new(
-            storage,
-            config.html.clone(),
-        ))),
+        ExtractorKind::Pdf => Ok(Box::new(PdfExtractor::new(storage, config.pdf.clone()))),
+        ExtractorKind::Regex => Ok(Box::new(RegexExtractor::new(storage, config.regex.clone()))),
+        ExtractorKind::Ocr => Ok(Box::new(OcrExtractor::new(storage, config.ocr.clone()))),
+        ExtractorKind::Html => Ok(Box::new(HtmlExtractor::new(storage, config.html.clone()))),
         ExtractorKind::Spreadsheet => Ok(Box::new(SpreadsheetExtractor::new(
             storage,
             config.spreadsheet.clone(),
@@ -166,9 +151,7 @@ pub fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         return Some("image/webp");
     }
-    if (bytes.starts_with(b"II*\x00") || bytes.starts_with(b"MM\x00*"))
-        && bytes.len() >= 4
-    {
+    if (bytes.starts_with(b"II*\x00") || bytes.starts_with(b"MM\x00*")) && bytes.len() >= 4 {
         return Some("image/tiff");
     }
     if bytes.starts_with(b"PK\x03\x04")
@@ -275,6 +258,7 @@ mod tests {
             collected_at: now,
             created_at: now,
             updated_at: now,
+            root_evidence_id: None,
         }
     }
 
@@ -331,14 +315,8 @@ mod tests {
 
     #[test]
     fn sniff_mime_detects_jpeg_and_png() {
-        assert_eq!(
-            sniff_mime(&[0xFF, 0xD8, 0xFF, 0xE0]),
-            Some("image/jpeg")
-        );
-        assert_eq!(
-            sniff_mime(b"\x89PNG\r\n\x1a\n"),
-            Some("image/png")
-        );
+        assert_eq!(sniff_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        assert_eq!(sniff_mime(b"\x89PNG\r\n\x1a\n"), Some("image/png"));
     }
 
     #[test]

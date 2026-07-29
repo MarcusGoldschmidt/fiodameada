@@ -32,7 +32,8 @@ crates/
 ├── meada-graph/        # GraphRAG — resolução, traversal, comunidades, graph retrieve
 ├── meada-mcp/          # MCP server (tools delegando para meada-api)
 ├── loaders/
-│   └── folder-loader/  # Plugin filesystem
+│   ├── folder-loader/  # Plugin filesystem
+│   └── runtime-loader/ # Plugin runtime (scripts)
 └── extractors/
     ├── primary-extractor/   # Extração unificada (1 read_bytes)
     ├── metadata-extractor/
@@ -42,7 +43,8 @@ crates/
     ├── ocr-extractor/
     ├── html-extractor/
     ├── spreadsheet-extractor/
-    └── office-extractor/
+    ├── office-extractor/
+    └── transcription-extractor/
 ```
 
 Crates planejados no README mas **não existentes ou parciais**: nenhum crate crítico pendente para GraphRAG MVP.
@@ -67,7 +69,7 @@ Grafo de jobs: [docs/jobs.md](docs/jobs.md)
 publish → … → index_embeddings → extract_entities → extract_relations → update_graph
 ```
 
-O primary combina metadata, pdf, archive e regex em um job por evidência (1 `read_bytes`). OCR, HTML, planilhas e Office rodam como jobs separados. Evidências derivadas reentram em `dispatch_evidence` → primary (com skip de handlers quando aplicável).
+O primary combina metadata, pdf, archive e regex em um job por evidência (1 `read_bytes`). OCR, HTML, planilhas, Office e transcrição rodam como jobs separados. Evidências derivadas reentram em `dispatch_evidence` → primary (com skip de handlers quando aplicável). `index_embeddings` indexa a árvore da evidência (raiz + descendentes) e encadeia GraphRAG a partir de chunks de artefato.
 
 ## Estado da implementação
 
@@ -85,6 +87,7 @@ O primary combina metadata, pdf, archive e regex em um job por evidência (1 `re
 | HTML extractor (`html-extractor`) | Implementado — `text/html` → derivada + artefato |
 | Spreadsheet extractor (`spreadsheet-extractor`) | Implementado — `xlsx`/`ods`/`csv` → derivada + artefato |
 | Office extractor (`office-extractor`) | Implementado — `docx`/`odt` → derivada + artefato |
+| Transcription extractor (`transcription-extractor`) | Implementado — `audio/*`/`video/*` → derivada text/plain (opt-in, disabled por default) |
 | Entidades / grafo / LLM | GraphRAG implementado (extraction mock/ollama, API grafo) |
 | CLI (`meada-cli`) | MVP: `meada run --folder` com TUI ratatui |
 | Server / API | Implementados (`meada-server`, `meada-api`) |
@@ -102,6 +105,7 @@ cargo test -p meada-worker --test graph_worker  # GraphRAG E2E
 cargo test -p meada-mcp --lib       # MCP tools
 cargo test -p meada-server --test mcp  # MCP HTTP smoke test
 cargo test -p meada-worker --test index_embeddings_worker
+cargo test -p meada-worker --test transcription_extractor_worker
 cargo test -p meada-worker          # loader + primary + OCR/HTML/planilhas/Office E2E
 cargo test -p meada                 # facade + bus E2E
 cargo test -p folder-loader         # loader unitário
@@ -123,7 +127,7 @@ cargo run -p meada-cli -- run --folder /path/to/data   # pipeline + TUI
 
 ## O que evitar
 
-- Não assumir que extractors, dispatch ou grafo já funcionam — só o loader pipeline roda
+- Não assumir que a pipeline está incompleta — coleta, dispatch, extractors, RAG e GraphRAG estão implementados
 - Não colocar blobs ou conteúdo grande na mensageria
 - Não criar commits ou PRs sem pedido explícito
 - Não editar o git config

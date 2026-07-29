@@ -6,6 +6,7 @@ Este documento descreve o arquivo YAML usado com `meada run --config` e a seçã
 
 | Seção | Propósito |
 |-------|-----------|
+| `database` | Conexão SurrealDB (local embutido ou servidor remoto) e diretório de blobs |
 | `case` | Nome, descrição e metadados livres do caso |
 | `sources` | Loaders (folder, runtime) e parâmetros de coleta |
 | `extractors` | Extractors habilitados e configuração por plugin |
@@ -14,8 +15,51 @@ Este documento descreve o arquivo YAML usado com `meada run --config` e a seçã
 Exemplo mínimo: [`configs/example.yaml`](../configs/example.yaml).
 
 ```bash
-meada run --config configs/example.yaml --data-dir ./fiodameada-db
+meada run --config configs/example.yaml
 ```
+
+`database.data_dir` no YAML tem precedência sobre `--data-dir` da CLI. Quando `database:` é omitido, usa `--data-dir` (default `fiodameada-db`).
+
+```bash
+meada explore --config configs/example.yaml
+```
+
+## Seção `database`
+
+Opcional. Controla onde o SurrealDB e os blobs ficam.
+
+```yaml
+# Local embutido (SurrealKV em {data_dir}/db)
+database:
+  kind: local
+  data_dir: ./fiodameada-db
+  namespace: meada
+  database: main
+
+# Servidor SurrealDB remoto (ex.: docker compose)
+database:
+  kind: remote
+  url: ws://localhost:8000
+  username: root
+  password: meada
+  data_dir: ./fiodameada-db
+  namespace: meada
+  database: main
+```
+
+| Campo | Default | Descrição |
+|-------|---------|-----------|
+| `kind` | — | `local` (embutido) ou `remote` (WebSocket) |
+| `data_dir` | CLI `--data-dir` | Raiz com `blobs/`; em `local`, também `db/` embutido |
+| `namespace` | `meada` | Namespace SurrealDB |
+| `database` | `main` | Database SurrealDB |
+| `url` | — | Endpoint remoto (`ws://` ou `wss://`); obrigatório em `remote` |
+| `username` | `SURREALDB_USER` | Credencial root; fallback de variável de ambiente |
+| `password` | `SURREALDB_PASS` | Credencial root; fallback de variável de ambiente |
+
+**Precedência:** `database.data_dir` no YAML sobrescreve `--data-dir` da CLI. Blobs ficam sempre em `{data_dir}/blobs` no disco local, mesmo com `kind: remote`.
+
+**Comandos:** `meada run --config` e `meada explore --config` leem a seção `database`. Sem `--config`, ambos usam `--data-dir` com SurrealKV embutido.
 
 ## Modo `--folder`
 
@@ -184,6 +228,23 @@ Parse de documentos Office modernos (`docx`, `odt`). Job separado do primary; em
 | `extract_structure` | `true` | Emite artefato `office:document` com parágrafos |
 | `max_bytes` | `20971520` | Tamanho máximo do documento (20 MiB) |
 
+### `transcription`
+
+Transcreve evidências `audio/*` e `video/*` via API Whisper-compatível. Emite evidência derivada `text/plain` que reentra no pipeline (primary → regex na filha).
+
+| Campo | Default | Descrição |
+|-------|---------|-----------|
+| `enabled` | `false` | Enfileira `run_extractor { transcription }` para MIMEs audio/video |
+| `base_url` | `http://localhost:8001/v1` | URL base da API (Speaches/Whisper) |
+| `api_key` | `not-empty` | Chave de API (obrigatória pelo contrato HTTP) |
+| `model` | `Systran/faster-whisper-small` | Modelo Whisper |
+| `language` | `pt` | Idioma da transcrição |
+| `response_format` | `json` | Formato de resposta da API |
+| `max_media_bytes` | `104857600` | Tamanho máximo do arquivo (100 MiB) |
+| `timeout_secs` | `600` | Timeout HTTP (10 min) |
+
+Requer serviço de transcrição rodando (ex.: `docker compose up -d whisper`). Ver [docker.md](docker.md).
+
 ## Roteamento MIME → extractors
 
 O mapeamento está em [`registry.rs`](../crates/meada-worker/src/registry.rs) (`extractors_for_mime`). A config filtra por `enabled` em cada extractor:
@@ -194,19 +255,22 @@ O mapeamento está em [`registry.rs`](../crates/meada-worker/src/registry.rs) (`
 | `text/csv`, `xlsx`, `ods` | primary, spreadsheet | metadata (regex na filha `text/plain`) |
 | `docx`, `odt` | primary, office | metadata (regex na filha `text/plain`) |
 | `image/*` | primary, ocr | metadata (regex na filha OCR) |
+| `audio/*`, `video/*` | primary, transcription | metadata (regex na filha; transcription disabled por default) |
 | `application/pdf` | primary | metadata, pdf |
 | Arquivos compactados | primary | metadata, archive |
 | Texto legível (`text/plain`, json, xml, …) | primary | metadata, regex |
 | Demais | primary | metadata |
 
-Se `primary.enabled` for `false`, o primary não roda; extractors standalone (`ocr`, `html`, `spreadsheet`, `office`) ainda enfileiram quando habilitados.
+Se `primary.enabled` for `false`, o primary não roda; extractors standalone (`ocr`, `html`, `spreadsheet`, `office`, `transcription`) ainda enfileiram quando habilitados.
 
 ## Tipos Rust
+
+Definições Rust: [`meada-core/src/config/database.rs`](../crates/meada-core/src/config/database.rs) (`DatabaseConfig`).
 
 Definições em [`meada-core/src/config/extractors.rs`](../crates/meada-core/src/config/extractors.rs):
 
 - `ExtractorsConfig`
-- `MetadataExtractorConfig`, `ArchiveExtractorConfig`, `PdfExtractorConfig`, `RegexExtractorConfig`, `OcrExtractorConfig`, `HtmlExtractorConfig`, `SpreadsheetExtractorConfig`, `OfficeExtractorConfig`
+- `MetadataExtractorConfig`, `ArchiveExtractorConfig`, `PdfExtractorConfig`, `RegexExtractorConfig`, `OcrExtractorConfig`, `HtmlExtractorConfig`, `SpreadsheetExtractorConfig`, `OfficeExtractorConfig`, `TranscriptionExtractorConfig`
 
 Para criar novos extractors e registrá-los, veja [extractors.md](extractors.md).
 
@@ -238,7 +302,12 @@ rag:
     enabled: true
     extraction:
       provider: mock        # mock | ollama
+      static_enabled: true  # extração determinística antes do LLM (default: true)
       model: llama3.2
+      investigator:
+        enabled: true       # ativo com mock ou ollama quando provider suporta investigador
+        max_rounds: 3       # rodadas máximas de reasoning + tooling
+        top_k: 5            # chunks por chamada retrieve_chunks
     communities:
       min_size: 3
       summary_max_tokens: 512
@@ -254,9 +323,23 @@ Com `embedding.provider: ollama`, o Ollama precisa estar rodando e o modelo deve
 
 Workers:
 
-- **`index_embeddings`** — chunka texto indexável, persiste em `chunk`, gera embedding; encadeia `extract_entities`
-- **`extract_entities`** / **`extract_relations`** — `ExtractionProvider` (mock/ollama) com contexto RAG
+- **`index_embeddings`** — chunka texto indexável, persiste em `chunk`, gera embedding; encadeia `extract_entities` **somente para chunks de artefato** (não body-only)
+- **`extract_entities`** — fluxo híbrido: (1) `static_entities` de artefatos regex/metadata/html/office/path → `mention` com `extractor: static`; (2) LLM single-shot (mock/ollama) com contexto RAG e dedup de entidades estáticas → `mention` com `extractor: llm`; enfileira `extract_relations` quando `mentions >= 2`
+- **`extract_relations`** — fluxo híbrido: (1) `static_relations` (estrutural, metadata, regex co-ocorrência, léxico) → relações com `extractor: static`; (2) LLM ou agente investigador (mock/ollama, `investigator.max_rounds`) com tools: `retrieve_chunks`, `search_evidences`, `get_artifact`, `get_evidence`, `list_relations`, `get_subgraph`, `list_mentions`, `list_artifacts`
 - **`update_graph`** — comunidades + sumários em `graph_community`
+
+### Regras de extração estática
+
+**Entidades** (`static_entities`): regex CPF/CNPJ/EMAIL/TELEFONE/CEP/MONEY/URL; metadata Author/Company; HTML author/title; Office CNPJ; filename do `source_key`.
+
+**Relações** (`static_relations`):
+
+| Tier | Exemplos de regra |
+|------|-------------------|
+| Estrutural | `evidence.parent_child`, `archive.entry`, `path.folder` |
+| Metadata/HTML/Office | `metadata.author`, `html.link`, `office.cnpj` |
+| Regex co-ocorrência | `regex.cpf_cnpj`, `regex.email_cnpj`, `regex.cep_mention` |
+| Léxico | `lexical.span` (works at / trabalha / possui / …) |
 
 API:
 

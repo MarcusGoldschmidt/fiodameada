@@ -47,7 +47,7 @@ export function ArtifactDetailPage() {
   if (caseView) {
     breadcrumbItems.push({
       label: caseView.name,
-      to: `/cases/${encodeURIComponent(caseView.id)}/status`,
+      to: `/cases/${encodeURIComponent(caseView.id)}`,
     });
   }
 

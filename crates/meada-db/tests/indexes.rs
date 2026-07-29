@@ -99,6 +99,39 @@ async fn critical_queries_use_expected_indexes() {
         "expected evidence_parent index, got: {evidence_parent:?}"
     );
 
+    let evidence_root = explain(
+        &db,
+        "SELECT * FROM evidence WHERE root_evidence_id = type::record('evidence:missing') EXPLAIN",
+        None,
+    )
+    .await;
+    assert!(
+        explain_uses_index(&evidence_root, "evidence_root"),
+        "expected evidence_root index, got: {evidence_root:?}"
+    );
+
+    let artifact_root = explain(
+        &db,
+        "SELECT * FROM artifact WHERE root_evidence_id = type::record('evidence:missing') EXPLAIN",
+        None,
+    )
+    .await;
+    assert!(
+        explain_uses_index(&artifact_root, "artifact_root"),
+        "expected artifact_root index, got: {artifact_root:?}"
+    );
+
+    let mention_root = explain(
+        &db,
+        "SELECT * FROM mention WHERE root_evidence_id = type::record('evidence:missing') EXPLAIN",
+        None,
+    )
+    .await;
+    assert!(
+        explain_uses_index(&mention_root, "mention_root"),
+        "expected mention_root index, got: {mention_root:?}"
+    );
+
     let loader_run_source_created = explain(
         &db,
         "SELECT * FROM loader_run

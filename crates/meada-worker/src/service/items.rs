@@ -1,9 +1,10 @@
-use meada_core::{RetryableReason, RuntimeError};
+use meada_core::{IndexEmbeddingsPayloadValue, RetryableReason, RuntimeError};
 use meada_db::{evidence_convert, evidences};
 use meada_loader::Item;
 use surrealdb::types::RecordId;
 
 use crate::context::WorkerContext;
+use crate::record_id_to_string;
 use crate::registry::effective_mime;
 use crate::service::dispatch_evidence::enqueue_dispatch_evidence;
 use crate::service::evidence_body_text::body_text_from_item;
@@ -121,7 +122,15 @@ pub async fn persist_items(
         )
         .await?;
         if should_index_evidence_mime(evidence.mime_type.as_deref()) {
-            enqueue_index_embeddings(ctx, case_id, &evidence.id, None).await?;
+            enqueue_index_embeddings(
+                ctx,
+                case_id,
+                IndexEmbeddingsPayloadValue::Evidence {
+                    case_id: record_id_to_string(case_id),
+                    evidence_id: record_id_to_string(&evidence.id),
+                },
+            )
+            .await?;
         }
     }
 

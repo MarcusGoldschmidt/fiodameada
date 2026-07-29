@@ -13,6 +13,8 @@ export interface SearchMatchView {
   field: string;
   snippet?: string | null;
   artifact_id?: string | null;
+  artifact_group?: string | null;
+  artifact_key?: string | null;
 }
 
 export interface EvidenceSearchHitView {
@@ -44,6 +46,7 @@ export interface EvidenceView {
   id: string;
   case_id: string;
   parent_evidence_id?: string | null;
+  root_evidence_id?: string | null;
   source_id: string;
   source_key: string;
   mime_type?: string | null;
@@ -65,6 +68,7 @@ export interface EvidenceView {
 export interface ArtifactView {
   id: string;
   evidence_id: string;
+  root_evidence_id?: string | null;
   artifact_group: string;
   artifact_key: string;
   value: Record<string, unknown>;
@@ -107,9 +111,66 @@ export interface JobEventView {
   created_at: string;
 }
 
+export interface LlmEntityRef {
+  ref_id: string;
+  entity_type: string;
+  display_name: string;
+}
+
+export interface LlmCallContext {
+  query?: string | null;
+  hits?: ChunkHitView[];
+  graph_context?: GraphContextHit[];
+  entity_refs?: LlmEntityRef[];
+}
+
+export interface LlmCallView {
+  id: string;
+  case_id: string;
+  kind: string;
+  provider: string;
+  model: string;
+  temperature?: number | null;
+  prompt?: string | null;
+  raw_response?: string | null;
+  prompt_preview?: string | null;
+  response_preview?: string | null;
+  parsed_output: unknown;
+  context: LlmCallContext;
+  duration_ms?: number | null;
+  error?: string | null;
+  trace_id: string;
+  seq: number;
+  round?: number | null;
+  parent_call_id?: string | null;
+  root_call_id?: string | null;
+  job_id?: string | null;
+  artifact_id?: string | null;
+  evidence_id?: string | null;
+  chat_message_id?: string | null;
+  community_id?: string | null;
+  created_at: string;
+}
+
+export interface LlmTraceSummary {
+  trace_id: string;
+  case_id: string;
+  root_kind: string;
+  call_count: number;
+  model: string;
+  provider: string;
+  job_id?: string | null;
+  artifact_id?: string | null;
+  chat_message_id?: string | null;
+  started_at: string;
+  ended_at: string;
+  had_error: boolean;
+}
+
 export interface JobDetailView extends JobView {
   payload: unknown;
   events: JobEventView[];
+  llm_traces?: LlmTraceSummary[];
 }
 
 export interface EvidenceDetailView extends EvidenceView {
@@ -140,10 +201,11 @@ export interface EvidenceMentionView {
   entity_type: string;
   entity_display_name: string;
   artifact_id?: string | null;
-  span_text: string;
-  span_start: number;
-  span_end: number;
-  confidence: number;
+  root_evidence_id?: string | null;
+  span_text?: string | null;
+  span_start?: number | null;
+  span_end?: number | null;
+  confidence?: number | null;
   extractor: string;
 }
 
@@ -224,9 +286,10 @@ export interface MentionView {
   id: string;
   entity_id: string;
   evidence_id?: string | null;
+  root_evidence_id?: string | null;
   artifact_id?: string | null;
-  span_text: string;
-  confidence: number;
+  span_text?: string | null;
+  confidence?: number | null;
   extractor: string;
 }
 
@@ -255,6 +318,7 @@ export interface GraphNode {
   id: string;
   entity_type: string;
   display_name: string;
+  dimmed?: boolean;
 }
 
 export interface GraphLink {
@@ -264,11 +328,40 @@ export interface GraphLink {
   kind: RelationKind;
   confidence: number;
   review_status: ReviewStatus;
+  dimmed?: boolean;
 }
 
 export interface GraphData {
   nodes: GraphNode[];
   links: GraphLink[];
+}
+
+export interface SubgraphNodeView {
+  id: string;
+  entity_type: string;
+  display_name: string;
+}
+
+export interface SubgraphEdgeView {
+  id: string;
+  kind: RelationKind;
+  from_id: string;
+  to_id: string;
+  confidence: number;
+}
+
+export interface SubgraphView {
+  nodes: SubgraphNodeView[];
+  edges: SubgraphEdgeView[];
+}
+
+export interface CommunityView {
+  id: string;
+  label: string;
+  summary: string;
+  member_count: number;
+  entity_ids: string[];
+  relation_ids: string[];
 }
 
 export type ChatMessageRole = "user" | "assistant";

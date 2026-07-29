@@ -63,6 +63,26 @@ pub async fn append_message(
 }
 
 #[tracing::instrument(skip(db))]
+pub async fn update_message_metadata(
+    db: &DB,
+    message_id: &RecordId,
+    metadata: Value,
+) -> anyhow::Result<ChatMessage> {
+    let mut response = db
+        .query(
+            "UPDATE $id SET metadata = $metadata RETURN AFTER",
+        )
+        .bind(object! {
+            id: message_id.clone(),
+            metadata: metadata,
+        })
+        .await
+        .context("failed to update chat message metadata")?;
+
+    take_one(&mut response, "chat message update returned no record")
+}
+
+#[tracing::instrument(skip(db))]
 pub async fn clear_messages_by_case(db: &DB, case_id: &RecordId) -> anyhow::Result<u64> {
     let mut response = db
         .query("DELETE chat_message WHERE case_id = $case_id")

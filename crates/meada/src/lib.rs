@@ -118,6 +118,6 @@ mod tests {
 
         assert!(matches!(config.bus.backend, bus::BusBackend::Memory { .. }));
         assert!(matches!(config.storage, StorageConfig::Memory));
-        assert!(config.db.path.is_none());
+        assert!(matches!(config.db.backend, meada_db::DbBackend::Memory));
     }
 }

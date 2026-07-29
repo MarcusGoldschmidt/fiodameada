@@ -13,6 +13,12 @@ export function Layout() {
           {caseId && (
             <nav className="flex gap-4 text-sm text-slate-400">
               <Link
+                to={`/cases/${caseId}`}
+                className="hover:text-cyan-300"
+              >
+                Case
+              </Link>
+              <Link
                 to={`/cases/${caseId}/status`}
                 className="hover:text-cyan-300"
               >

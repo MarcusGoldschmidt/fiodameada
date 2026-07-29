@@ -31,9 +31,14 @@ export function JobsPage() {
   const [caseView, setCaseView] = useState<CaseView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reprocessingId, setReprocessingId] = useState<string | null>(null);
+  const [bulkReprocessing, setBulkReprocessing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const shouldPoll =
-    statusFilter === "Running" || statusFilter === "Retrying";
+    statusFilter === "Queued" ||
+    statusFilter === "Running" ||
+    statusFilter === "Retrying";
 
   useEffect(() => {
     if (!caseId) return;
@@ -74,6 +79,11 @@ export function JobsPage() {
     };
   }, [caseId, statusFilter, topicFilter, shouldPoll]);
 
+  useEffect(() => {
+    setBulkReprocessing(false);
+    setReprocessingId(null);
+  }, [statusFilter, topicFilter]);
+
   function updateFilter(key: "status" | "topic", value: string) {
     const next = new URLSearchParams(searchParams);
     if (value) {
@@ -84,9 +94,49 @@ export function JobsPage() {
     setSearchParams(next, { replace: true });
   }
 
+  async function handleReprocessJob(jobId: string) {
+    setActionError(null);
+    setReprocessingId(jobId);
+    try {
+      await api.reprocessJob(jobId);
+      const next = new URLSearchParams(searchParams);
+      next.set("status", "Queued");
+      setSearchParams(next, { replace: true });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "reprocess failed");
+      setReprocessingId(null);
+    }
+  }
+
+  async function handleBulkReprocess() {
+    if (!caseId || jobs.length === 0) return;
+    const label = topicFilter ? ` for topic ${topicLabel(topicFilter)}` : "";
+    if (
+      !window.confirm(
+        `Reprocess all ${jobs.length} dead job(s)${label}? Attempts will be reset.`,
+      )
+    ) {
+      return;
+    }
+
+    setActionError(null);
+    setBulkReprocessing(true);
+    try {
+      await api.reprocessDeadJobs(caseId, topicFilter || undefined);
+      const next = new URLSearchParams(searchParams);
+      next.set("status", "Queued");
+      setSearchParams(next, { replace: true });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "reprocess failed");
+      setBulkReprocessing(false);
+    }
+  }
+
   if (!caseId) return null;
   if (loading) return <p className="text-slate-400">Loading jobs…</p>;
   if (error) return <p className="text-red-400">{error}</p>;
+
+  const showBulkReprocess = statusFilter === "Dead" && jobs.length > 0;
 
   return (
     <div>
@@ -95,7 +145,7 @@ export function JobsPage() {
           { label: "Cases", to: "/" },
           {
             label: caseView?.name ?? caseId,
-            to: `/cases/${encodeURIComponent(caseId)}/status`,
+            to: `/cases/${encodeURIComponent(caseId)}`,
           },
           { label: "Jobs" },
         ]}
@@ -104,6 +154,18 @@ export function JobsPage() {
       <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-2xl font-semibold">Jobs</h1>
         <div className="flex flex-wrap items-center gap-3">
+          {showBulkReprocess && (
+            <button
+              type="button"
+              onClick={() => void handleBulkReprocess()}
+              disabled={bulkReprocessing}
+              className="rounded-lg border border-orange-500/40 px-3 py-1.5 text-sm text-orange-300 transition hover:bg-orange-500/10 disabled:opacity-40"
+            >
+              {bulkReprocessing
+                ? "Reprocessing…"
+                : `Reprocess all (${jobs.length})`}
+            </button>
+          )}
           <label className="flex items-center gap-2 text-sm text-slate-400">
             Status
             <select
@@ -137,6 +199,10 @@ export function JobsPage() {
         </div>
       </div>
 
+      {actionError && (
+        <p className="mb-3 text-sm text-red-400">{actionError}</p>
+      )}
+
       {shouldPoll && (
         <p className="mb-3 text-xs text-slate-500">
           Auto-refreshing every {POLL_INTERVAL_MS / 1000}s
@@ -144,7 +210,15 @@ export function JobsPage() {
       )}
 
       <div className="overflow-hidden rounded-xl border border-slate-800">
-        <JobsTable jobs={jobs} />
+        <JobsTable
+          jobs={jobs}
+          onReprocess={
+            statusFilter === "Dead"
+              ? (jobId) => void handleReprocessJob(jobId)
+              : undefined
+          }
+          reprocessingId={reprocessingId}
+        />
       </div>
     </div>
   );
